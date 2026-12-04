@@ -12,7 +12,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import db, evaluation, importer, llm, split
+from . import cluster, db, evaluation, importer, llm, split, style
 
 
 def _repo_root() -> Path:
@@ -106,12 +106,59 @@ def cmd_evaluate(args, conn) -> int:
         return 0
     print(f"evaluation {report['id']}  dataset={report['dataset_id']}  tasks={report['tasks']}")
     print("distance to the original (0 = identical statistics, lower is closer)")
-    print(f"{'condition':<14}{'n':>4}{'overall':>10}{'endings':>10}{'length':>10}")
+    print(
+        f"{'condition':<14}{'n':>4}{'overall':>10}{'endings':>10}{'pronoun':>10}"
+        f"{'polite':>10}{'length':>10}"
+    )
     for cond, s in report["summary"].items():
+        pron = "-" if s["pronouns_js"] is None else f"{s['pronouns_js']:.3f}"
         print(
-            f"{cond:<14}{s['n']:>4}{s['overall']:>10.3f}{s['endings_js']:>10.3f}"
-            f"{s['length']:>10.3f}"
+            f"{cond:<14}{s['n']:>4}{s['overall']:>10.3f}{s['endings_js']:>10.3f}{pron:>10}"
+            f"{s['scalar']['polite_share']:>10.3f}{s['length']:>10.3f}"
         )
+    return 0
+
+
+def cmd_extract(args, conn) -> int:
+    provider = _provider(args) if args.llm else None
+    result = style.extract(conn, provider, min_chars=args.min_chars, max_calls=args.max_calls)
+    _print(result.as_dict())
+    return 1 if result.failed else 0
+
+
+def _print_clusters(report: dict) -> None:
+    print(f"cluster run {report['run_id']}  k={report['k']}  silhouette={report['silhouette']:.3f}")
+    print("silhouette by k: " + ", ".join(f"{k}={v:.3f}" for k, v in report["scores"].items()))
+    for c in report["clusters"]:
+        print()
+        print(f"[{c['index']}] {c['name'] or '(名前なし)'}  — {c['size']} 記事")
+        if c["description"]:
+            print(f"    {c['description']}")
+        if c["traits"]:
+            print("    特徴: " + " / ".join(c["traits"]))
+        print("    統計: " + ", ".join(f"{label} {z:+.1f}" for label, z in c["distinctive"]))
+        print("    年: " + ", ".join(f"{y}:{n}" for y, n in c["years"].items()))
+        for r in c["representatives"]:
+            print(f"    - {r['date']} {r['title']}")
+
+
+def cmd_cluster(args, conn) -> int:
+    provider = None if args.no_name else _provider(args)
+    report = cluster.run(
+        conn,
+        provider,
+        k=args.k,
+        min_chars=args.min_chars,
+        use_traits=not args.stats_only,
+        seed=args.seed,
+    )
+    _print(report) if args.json else _print_clusters(report)
+    return 0
+
+
+def cmd_clusters(args, conn) -> int:
+    report = cluster.report(conn, args.run)
+    _print(report) if args.json else _print_clusters(report)
     return 0
 
 
@@ -217,6 +264,27 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--include-flagged", action="store_true")
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(func=cmd_evaluate)
+
+    sp = sub.add_parser("extract", help="style features of learning articles")
+    llm_opts(sp)
+    sp.add_argument("--llm", action="store_true", help="also read traits with the LLM")
+    sp.add_argument("--min-chars", type=int, default=style.DEFAULT_MIN_CHARS)
+    sp.set_defaults(func=cmd_extract)
+
+    sp = sub.add_parser("cluster", help="cluster learning articles by style and name them")
+    llm_opts(sp)
+    sp.add_argument("--k", type=int, help="number of clusters (default: best silhouette)")
+    sp.add_argument("--min-chars", type=int, default=style.DEFAULT_MIN_CHARS)
+    sp.add_argument("--stats-only", action="store_true", help="ignore LLM traits")
+    sp.add_argument("--no-name", action="store_true", help="skip naming with the LLM")
+    sp.add_argument("--seed", type=int, default=20260101)
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(func=cmd_cluster)
+
+    sp = sub.add_parser("clusters", help="show a cluster run (default: the latest)")
+    sp.add_argument("--run")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(func=cmd_clusters)
 
     sp = sub.add_parser("status", help="show what the database holds")
     sp.set_defaults(func=cmd_status)

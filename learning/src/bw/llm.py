@@ -111,6 +111,46 @@ class FakeProvider:
             ensure_ascii=False,
         )
 
+    def _style_traits(self, req: LLMRequest) -> str:
+        body = req.metadata.get("body", "")
+        h = int(sha256(body)[:8], 16)
+        scale = lambda shift: 1 + (h >> shift) % 5  # noqa: E731
+        return json.dumps(
+            {
+                "formality": scale(0),
+                "humor": scale(3),
+                "tension": scale(6),
+                "personal": scale(9),
+                "technical": scale(12),
+                "structure": "narrative",
+                "tone_summary": "淡々とした語り",
+                "perspective": "身近な出来事",
+                "logic_flow": "出来事から感想へ",
+                "evidence": [
+                    {"trait": "tone", "quote": body[:20]},
+                    {"trait": "x", "quote": "架空"},
+                ],
+            },
+            ensure_ascii=False,
+        )
+
+    def _cluster_names(self, req: LLMRequest) -> str:
+        clusters = req.metadata.get("clusters", [])
+        return json.dumps(
+            {
+                "clusters": [
+                    {
+                        "index": c["idx"],
+                        "name": f"文体{c['idx']}",
+                        "description": "架空の説明。",
+                        "traits": [label for label, _ in c["distinctive"][:3]],
+                    }
+                    for c in clusters
+                ]
+            },
+            ensure_ascii=False,
+        )
+
     def _baseline_generate(self, req: LLMRequest) -> str:
         m = req.metadata
         lines = [f"# {m.get('theme', '記事')}", ""]

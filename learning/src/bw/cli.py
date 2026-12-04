@@ -12,7 +12,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import cluster, db, evaluation, importer, llm, split, style
+from . import cluster, db, evaluation, generate, importer, llm, profile, search, split, style
 
 
 def _repo_root() -> Path:
@@ -108,14 +108,16 @@ def cmd_evaluate(args, conn) -> int:
     print("distance to the original (0 = identical statistics, lower is closer)")
     print(
         f"{'condition':<14}{'n':>4}{'overall':>10}{'endings':>10}{'pronoun':>10}"
-        f"{'polite':>10}{'length':>10}"
+        f"{'polite':>10}{'length':>10}{'leaks':>8}"
     )
     for cond, s in report["summary"].items():
         pron = "-" if s["pronouns_js"] is None else f"{s['pronouns_js']:.3f}"
         print(
             f"{cond:<14}{s['n']:>4}{s['overall']:>10.3f}{s['endings_js']:>10.3f}{pron:>10}"
             f"{s['scalar']['polite_share']:>10.3f}{s['length']:>10.3f}"
+            + ("" if s.get("leaked_terms") is None else f"{s['leaked_terms']:>8.1f}")
         )
+    print("leaks: terms from reference articles found in the output but not in the brief")
     return 0
 
 
@@ -160,6 +162,77 @@ def cmd_clusters(args, conn) -> int:
     report = cluster.report(conn, args.run)
     _print(report) if args.json else _print_clusters(report)
     return 0
+
+
+def _print_profile(prof: dict, verbose: bool) -> None:
+    print(
+        f"profile v{prof['version']} {prof['id']}  status={prof['status']}"
+        f"  current era={prof['current_era']}  clusters={len(prof['clusters'])}"
+    )
+    print("eras: " + ", ".join(f"{k} ({v['n']} articles)" for k, v in prof["eras"].items()))
+    groups: dict[str, list] = {}
+    for r in prof["rules"]:
+        era = r["era"] or "all"
+        if r["layer"] == "global" and era != prof["current_era"] and not verbose:
+            continue
+        groups.setdefault(f"{r['layer']} / {r['scope']} / {era}", []).append(r)
+    names = {f"cluster:{c['index']}": c["name"] for c in prof["clusters"]}
+    for key, rules in groups.items():
+        scope = key.split(" / ")[1]
+        print(f"\n[{key}]" + (f" {names[scope]}" if scope in names else ""))
+        for r in rules:
+            mark = "" if r["source"] == "stats" else f" ({r['confidence']})"
+            print(f"  - {r['text']}{mark}")
+            if verbose and r["source"] == "llm":
+                for e in r["evidence"]:
+                    ok = "" if e["verified"] else " [本文に見つからない]"
+                    print(f"      「{e['quote']}」{ok}")
+    if prof["era_changes"]:
+        print("\n[時期による変化]")
+        for t in prof["era_changes"]:
+            print(f"  - {t}")
+
+
+def cmd_build_profile(args, conn) -> int:
+    provider = None if args.stats_only else _provider(args)
+    prof = profile.build(
+        conn,
+        provider,
+        cluster_run_id=args.cluster_run,
+        min_chars=args.min_chars,
+        draft=args.draft,
+    )
+    _print(prof) if args.json else _print_profile(prof, args.verbose)
+    return 0
+
+
+def cmd_profile(args, conn) -> int:
+    prof = profile.load(conn, args.id)
+    _print(prof) if args.json else _print_profile(prof, args.verbose)
+    return 0
+
+
+def cmd_search(args, conn) -> int:
+    index = search.build_index(conn)
+    for h in index.search(args.query, k=args.k):
+        a = h.article
+        print(f"{h.score:7.2f}  {(a['published_at'] or '')[:10]}  {a['title']}  ({a['id']})")
+    return 0
+
+
+def cmd_generate(args, conn) -> int:
+    result = generate.run(
+        conn,
+        _provider(args),
+        condition=args.condition,
+        dataset_id=args.dataset,
+        profile_id=args.profile,
+        budget=args.budget,
+        max_calls=args.max_calls,
+        include_flagged=args.include_flagged,
+    )
+    _print(result.as_dict())
+    return 1 if result.failed else 0
 
 
 def cmd_status(args, conn) -> int:
@@ -285,6 +358,38 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--run")
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(func=cmd_clusters)
+
+    sp = sub.add_parser("build-profile", help="build a style profile from learning articles")
+    llm_opts(sp)
+    sp.add_argument("--cluster-run", help="cluster run to use (default: the latest)")
+    sp.add_argument("--min-chars", type=int, default=style.DEFAULT_MIN_CHARS)
+    sp.add_argument("--stats-only", action="store_true", help="skip LLM-read rules")
+    sp.add_argument("--draft", action="store_true", help="keep the current profile active")
+    sp.add_argument("--verbose", "-v", action="store_true", help="all eras and evidence")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(func=cmd_build_profile)
+
+    sp = sub.add_parser("profile", help="show a style profile (default: the active one)")
+    sp.add_argument("--id")
+    sp.add_argument("--verbose", "-v", action="store_true", help="all eras and evidence")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(func=cmd_profile)
+
+    sp = sub.add_parser("search", help="search learning articles by theme")
+    sp.add_argument("query")
+    sp.add_argument("--k", type=int, default=10)
+    sp.set_defaults(func=cmd_search)
+
+    sp = sub.add_parser("generate", help="generate eval-task articles with references/profile")
+    llm_opts(sp)
+    sp.add_argument("--condition", choices=generate.CONDITIONS, default="profile_rag")
+    sp.add_argument("--dataset")
+    sp.add_argument("--profile", help="profile id (default: the active one)")
+    sp.add_argument(
+        "--budget", type=int, default=generate.DEFAULT_BUDGET, help="reference characters"
+    )
+    sp.add_argument("--include-flagged", action="store_true")
+    sp.set_defaults(func=cmd_generate)
 
     sp = sub.add_parser("status", help="show what the database holds")
     sp.set_defaults(func=cmd_status)

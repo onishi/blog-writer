@@ -17,13 +17,13 @@ import sqlite3
 import statistics
 from dataclasses import dataclass, field
 
-from . import features, llm
+from . import features, leaks, llm
 from .corpus import held_out_articles, learning_articles
 from .ids import now, stable_id, ulid
 from .normalize import markdown_to_segments
 
 EVAL_TASK_PROMPT_VERSION = "evaltask-1"
-BASELINE_PROMPT_VERSION = "baseline-1"
+BASELINE_PROMPT_VERSION = "baseline-2"  # 2: length range in the brief
 LEAKAGE_NGRAM = 8
 DEFAULT_LEAKAGE_THRESHOLD = 0.2
 DEFAULT_MIN_CHARS = 300  # shorter articles say too little to judge style
@@ -227,7 +227,8 @@ def brief_prompt(brief: dict) -> str:
     points = "\n".join(f"- {p}" for p in brief["key_points"])
     return (
         f"テーマ: {brief['theme']}\n目的: {brief['purpose']}\n想定読者: {brief['audience']}\n"
-        f"目安の文字数: {brief['target_length']}字\n\n盛り込む内容（この順に）:\n{points}\n"
+        f"目安の文字数: {brief['target_length']}字（前後2割まで）\n\n"
+        f"盛り込む内容（この順に）:\n{points}\n"
     )
 
 
@@ -326,15 +327,19 @@ def evaluate(
         for r in learning_articles(conn)
         if len(r["normalized_body"]) >= DEFAULT_MIN_CHARS
     ]
+    bodies = {r["id"]: r["normalized_body"] for r in learning_articles(conn)}
+    common = leaks.common_terms(list(learning_articles(conn)))
     per_task = []
     for task in _tasks(conn, dataset_id, include_flagged):
         art = conn.execute(
             "SELECT * FROM source_articles WHERE id = ?", (task["article_id"],)
         ).fetchone()
         ref = features.extract(json.loads(art["segments"]))
+        brief = json.loads(task["brief"])
         entry = {"task_id": task["id"], "article_id": art["id"], "conditions": {}}
         gens = conn.execute(
-            "SELECT condition, output, model, prompt_version, created_at FROM generation_runs"
+            "SELECT condition, output, model, prompt_version, references_json, created_at"
+            " FROM generation_runs"
             " WHERE target_type = 'eval_task' AND target_id = ? ORDER BY created_at",
             (task["id"],),
         ).fetchall()
@@ -342,6 +347,16 @@ def evaluate(
         for cond, g in latest.items():
             gen = features.extract(markdown_to_segments(g["output"]))
             entry["conditions"][cond] = features.distance(gen, ref)
+            ref_ids = [r["id"] for r in json.loads(g["references_json"])]
+            if ref_ids:
+                control = latest["plain_llm"]["output"] if "plain_llm" in latest else ""
+                entry["conditions"][cond]["leaked_terms"] = leaks.leak_check(
+                    g["output"],
+                    brief,
+                    [bodies[i] for i in ref_ids if i in bodies],
+                    common,
+                    control,
+                )
         others = _closest_train_articles(train, ref["n_chars"], HUMAN_OTHER_K)
         if others:
             entry["conditions"]["human_other"] = _mean_distance(
@@ -354,6 +369,8 @@ def evaluate(
     for cond in conds:
         rows = [e["conditions"][cond] for e in per_task if cond in e["conditions"]]
         summary[cond] = {"n": len(rows), **_mean_distance(rows)}
+        leak_counts = [len(r["leaked_terms"]) for r in rows if "leaked_terms" in r]
+        summary[cond]["leaked_terms"] = statistics.fmean(leak_counts) if leak_counts else None
     config = {
         "feature_version": features.FEATURE_VERSION,
         "conditions": conds,

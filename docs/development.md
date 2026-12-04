@@ -20,6 +20,10 @@ learning/                  Python CLI（bw）・学習・評価
     evaluation.py          評価タスク、ベースライン、評価
     style.py               記事ごとの文体の特徴（統計、LLM による文体分析）
     cluster.py             文体クラスタ（k-means）と LLM による名前付け
+    profile.py             文体プロファイル（時期・全体・クラスタのルールと根拠）
+    search.py              学習用記事の検索（文字 bigram の BM25）
+    generate.py            参考記事の選択、プロンプト組み立て、条件ごとの生成
+    leaks.py               参考記事の事実が出力に混ざっていないかの検出
   tests/                   pytest
 packages/schema/           JSON Schema（Python と TypeScript の共通契約）
 tests/fixtures/            架空のテストデータとその生成スクリプト
@@ -50,7 +54,7 @@ python3 tests/fixtures/make_hatena_fixture.py > tests/fixtures/hatena-sample.txt
 
 出力は決定的で、CI で差分がないことを確かめている。
 
-## データモデル（SQLite、Phase 0 時点）
+## データモデル（SQLite）
 
 | テーブル | 内容 |
 |---|---|
@@ -62,10 +66,12 @@ python3 tests/fixtures/make_hatena_fixture.py > tests/fixtures/hatena-sample.txt
 | `learning_jobs`, `job_failures` | ジョブの状態と失敗した項目 |
 | `llm_calls` | LLM 呼び出しの記録（モデル、プロンプト版、入力ハッシュ、トークン、時間） |
 | `eval_datasets`, `eval_tasks` | 評価データの版と執筆依頼 |
-| `generation_runs` | 生成結果（条件、モデル、プロンプト版、入力ハッシュ） |
+| `generation_runs` | 生成結果（条件、モデル、プロンプト版、入力ハッシュ、使ったプロファイルと参考記事、選んだクラスタ） |
 | `evaluation_runs` | 評価結果（条件ごとの要約と記事ごとの詳細） |
 | `style_features` | 記事ごとの文体の特徴（統計、LLM による文体分析と根拠の引用）。入力ハッシュで再計算を判定 |
 | `cluster_runs`, `style_clusters` | クラスタリングの実行と、クラスタの名前・説明・中心・所属記事 |
+| `style_profiles` | 文体プロファイルの版（状態、親版、使ったクラスタ、時期ごとの統計、タイトル） |
+| `style_rules` | プロファイルのルール（層、範囲、時期、出どころ、信頼度、根拠） |
 
 スキーマを変えるときは `learning/src/bw/migrations/` に連番の SQL を追加する。既存のマイグレーションは書き換えない。
 

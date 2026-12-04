@@ -1,4 +1,4 @@
-# Personal Writing Engine — 開発ロードマップ
+# Blog Writer — 開発ロードマップ
 
 本書は [SPEC.md](./SPEC.md)（改訂版 2.0）の「8. 開発計画」を、実装単位のタスク・成果物・テスト・受入基準・判断ポイントまで分解したもの。要件の正本は SPEC.md とし、食い違いがあれば SPEC.md を優先して本書を直す。
 
@@ -544,7 +544,7 @@ docs/adr/                  # ADR
 - 評価閾値 → Phase 2–3
 - Cloudflare の個別サービス、認証方式 → Phase 5
 - 同期頻度 → Phase 7（MVP は手動）
-- 公開範囲、サービス名 → P2 の検討時
+- 公開範囲 → P2 の検討時
 
 ---
 

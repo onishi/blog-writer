@@ -1,7 +1,7 @@
 [project]
 name = "pwe"
 version = "0.1.0"
-description = "Personal Writing Engine — local learning CLI"
+description = "Blog Writer — local learning CLI"
 requires-python = ">=3.12"
 dependencies = []
 

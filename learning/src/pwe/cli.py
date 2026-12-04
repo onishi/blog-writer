@@ -161,7 +161,7 @@ def cmd_status(args, conn) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="pwe", description="Personal Writing Engine — local CLI")
+    p = argparse.ArgumentParser(prog="pwe", description="Blog Writer — local CLI")
     p.add_argument("--db", help="SQLite path (default: $PWE_DB or <repo>/datasets/pwe.sqlite)")
     sub = p.add_subparsers(dest="command", required=True)
 

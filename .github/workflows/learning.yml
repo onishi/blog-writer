@@ -1,0 +1,26 @@
+name: learning
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: learning
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e '.[dev]'
+      - run: ruff check src tests ../tests/fixtures
+      - run: ruff format --check src tests ../tests/fixtures
+      # fixture mode only: no API keys in CI
+      - run: pytest -q
+      - name: fixture is reproducible
+        working-directory: .
+        run: python tests/fixtures/make_hatena_fixture.py | diff - tests/fixtures/hatena-sample.txt

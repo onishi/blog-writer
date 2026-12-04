@@ -1,0 +1,82 @@
+# 開発者向けガイド
+
+利用方法はルートの [README.md](../README.md)、要件は [SPEC.md](SPEC.md)、計画は [ROADMAP.md](ROADMAP.md) を参照。
+
+## リポジトリ構成
+
+```text
+learning/                  Python CLI（pwe）・学習・評価
+  src/pwe/
+    cli.py                 コマンド定義
+    db.py                  SQLite 接続とマイグレーション
+    migrations/NNNN_*.sql  スキーマ（連番、追加のみ）
+    hatena.py              はてなブログのエクスポート（MT 形式）パーサー
+    normalize.py           HTML／Markdown → セグメント、フッター検出
+    importer.py            冪等な取り込み、版の履歴
+    split.py               近似重複のグループ化と学習・検証・テストの分割
+    corpus.py              記事の読み出し口（保留記事のガード）
+    llm.py                 LLM プロバイダー（fake／anthropic／record／replay）
+    features.py            統計的な文体特徴と距離
+    evaluation.py          評価タスク、ベースライン、評価
+  tests/                   pytest
+packages/schema/           JSON Schema（Python と TypeScript の共通契約）
+tests/fixtures/            架空のテストデータとその生成スクリプト
+datasets/ models/ evaluations/   実データ（Git 管理外）
+docs/                      仕様・計画・ADR・報告
+```
+
+`apps/web/` と `packages/writing-engine/` は Phase 5 で追加する。
+
+## セットアップとテスト
+
+```sh
+python3 -m venv learning/.venv
+learning/.venv/bin/pip install -e 'learning[dev,anthropic]'
+cd learning
+.venv/bin/pytest -q
+.venv/bin/ruff check src tests ../tests/fixtures
+.venv/bin/ruff format --check src tests ../tests/fixtures
+```
+
+テストは fake プロバイダーとサンプルだけを使い、外部 API を呼ばない。CI（`.github/workflows/learning.yml`）も同じ。
+
+サンプルデータを作り直すとき：
+
+```sh
+python3 tests/fixtures/make_hatena_fixture.py > tests/fixtures/hatena-sample.txt
+```
+
+出力は決定的で、CI で差分がないことを確かめている。
+
+## データモデル（SQLite、Phase 0 時点）
+
+| テーブル | 内容 |
+|---|---|
+| `sources` | 取り込み元（ブログ）と取り込み設定 |
+| `source_articles` | 記事。原文、セグメント、正規化本文、ハッシュ、分割、近似重複グループ |
+| `source_article_versions` | 再取り込みで置き換えられた原文の履歴（追記のみ） |
+| `learning_articles`（ビュー） | 学習・検索に使ってよい記事：学習用、公開済み、除外なし |
+| `settings` | 分割の設定（シード、比率、しきい値）など |
+| `learning_jobs`, `job_failures` | ジョブの状態と失敗した項目 |
+| `llm_calls` | LLM 呼び出しの記録（モデル、プロンプト版、入力ハッシュ、トークン、時間） |
+| `eval_datasets`, `eval_tasks` | 評価データの版と執筆依頼 |
+| `generation_runs` | 生成結果（条件、モデル、プロンプト版、入力ハッシュ） |
+| `evaluation_runs` | 評価結果（条件ごとの要約と記事ごとの詳細） |
+
+スキーマを変えるときは `learning/src/pwe/migrations/` に連番の SQL を追加する。既存のマイグレーションは書き換えない。
+
+## 守ること
+
+- 学習・検索で記事を読むときは `corpus.learning_articles()` を使う。検証・テスト記事は `corpus.held_out_articles()` だけから読む。テスト用は `allow_test=True` が必要で、読んだ記録が残る。
+- LLM は `llm.call()` を通して呼ぶ。呼び出しは `llm_calls` に記録される。
+- プロンプトを変えたら `*_PROMPT_VERSION` を上げる。入力ハッシュが変わり、再生成の対象になる。
+- 記事本文はプロンプトの中でタグで囲み、データとして渡す。
+- 実データ、校正履歴、API キーはコミットしない。
+
+## セグメントの種類
+
+| kind | 本人の文章として扱う | 例 |
+|---|---|---|
+| `heading`, `paragraph`, `list`, `footnote` | はい | 見出し、段落、箇条書き、脚注 |
+| `quote`, `code`, `embed`, `table` | いいえ | 引用、コード、埋め込み、表 |
+| `footer` | いいえ | 複数の記事の末尾に繰り返される定型文 |

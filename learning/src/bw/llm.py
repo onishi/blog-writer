@@ -151,6 +151,39 @@ class FakeProvider:
             ensure_ascii=False,
         )
 
+    def _profile_rules(self, req: LLMRequest) -> str:
+        samples = req.metadata.get("samples", {})
+        sid, s = next(iter(samples.items()), ("A1", {"body": ""}))
+        quote = s["body"].strip()[:15]
+        return json.dumps(
+            {
+                "rules": [
+                    {
+                        "scope": "structure",
+                        "cluster": None,
+                        "text": "導入で目的を一文で述べる",
+                        "confidence": "medium",
+                        "evidence": [{"article": sid, "quote": quote}],
+                    },
+                    {
+                        "scope": "body",
+                        "cluster": s.get("cluster"),
+                        "text": "架空の規則",
+                        "confidence": "low",
+                        "evidence": [{"article": sid, "quote": "存在しない引用"}],
+                    },
+                ],
+                "era_changes": ["以前は短い記事が多かった"],
+            },
+            ensure_ascii=False,
+        )
+
+    def _styled_generate(self, req: LLMRequest) -> str:
+        text = self._baseline_generate(req)
+        if req.metadata.get("profile"):
+            text = text.replace("ます。", "る。")
+        return text
+
     def _baseline_generate(self, req: LLMRequest) -> str:
         m = req.metadata
         lines = [f"# {m.get('theme', '記事')}", ""]

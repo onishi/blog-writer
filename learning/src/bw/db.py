@@ -23,7 +23,7 @@ def connect(path: str | Path) -> sqlite3.Connection:
 
 def _migration_files() -> list[tuple[int, str, str]]:
     files = []
-    for entry in resources.files("pwe.migrations").iterdir():
+    for entry in resources.files("bw.migrations").iterdir():
         name = entry.name
         if name.endswith(".sql") and name[:4].isdigit():
             files.append((int(name[:4]), name, entry.read_text(encoding="utf-8")))

@@ -1,6 +1,6 @@
 import pytest
 
-from pwe.corpus import HeldOutAccessError, held_out_articles, learning_articles
+from bw.corpus import HeldOutAccessError, held_out_articles, learning_articles
 
 
 def test_learning_articles_are_train_only(loaded):

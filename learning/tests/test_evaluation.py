@@ -1,8 +1,8 @@
 import json
 from pathlib import Path
 
-from pwe import evaluation, features, llm
-from pwe.normalize import html_to_segments
+from bw import evaluation, features, llm
+from bw.normalize import html_to_segments
 
 
 def test_pipeline_with_fake_provider(loaded):

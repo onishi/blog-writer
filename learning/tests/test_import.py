@@ -2,7 +2,7 @@ import json
 
 from conftest import BLOG, FIXTURE
 
-from pwe import db, importer, split
+from bw import db, importer, split
 
 
 def snapshot(conn):

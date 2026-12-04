@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from pwe import db, importer, split
+from bw import db, importer, split
 
 FIXTURE = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "hatena-sample.txt"
 BLOG = "https://sample.example.com"

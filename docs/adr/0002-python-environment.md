@@ -11,7 +11,7 @@ SPEC は Python・SQLite・CLI を基本とし、依存管理に uv を候補と
 ## 決定
 
 - Python 3.12 以上。パッケージは `learning/pyproject.toml`（setuptools）で定義し、pip でも uv でも入れられるようにする。
-- 実行時の依存はなし（標準ライブラリのみ）。Anthropic SDK は追加の依存（`[anthropic]`）、pytest と ruff は開発用（`[dev]`）。
+- 実行時の依存はなし（標準ライブラリのみ）。LLM の SDK は追加の依存（Gemini は `[gemini]`、Anthropic は `[anthropic]`）、pytest と ruff は開発用（`[dev]`）。
 - HTML の解析、MinHash、統計は標準ライブラリで書く。
 - CLI は argparse。
 

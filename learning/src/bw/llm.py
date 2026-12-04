@@ -2,9 +2,10 @@
 
 Providers:
 - fake      deterministic, offline. Builds output from `request.metadata`; for tests and CI.
+- gemini    Google Gemini via the official SDK (`pip install -e '.[gemini]'`).
 - anthropic Claude via the official SDK (`pip install -e '.[anthropic]'`).
 - replay    returns recorded responses from a cassette directory; fails on a miss.
-- record    calls an inner provider (anthropic) and writes cassettes.
+- record    calls a real provider ($BW_RECORD_PROVIDER, default gemini) and writes cassettes.
 
 Every call goes through `call()`, which records model, prompt version, request hash, tokens
 and duration in `llm_calls`. `metadata` is never sent to a real model.
@@ -22,8 +23,9 @@ from typing import Protocol
 
 from .ids import now, sha256, ulid
 
-DEFAULT_MODEL = "claude-opus-5-5"
-DEFAULT_EFFORT = "medium"
+DEFAULT_MODELS = {"gemini": "gemini-3.8-flash", "anthropic": "claude-opus-5-5"}
+DEFAULT_REAL_PROVIDER = "gemini"
+DEFAULT_EFFORT = "medium"  # anthropic only
 
 
 @dataclass
@@ -125,7 +127,9 @@ class FakeProvider:
 class AnthropicProvider:
     name = "anthropic"
 
-    def __init__(self, model: str = DEFAULT_MODEL, effort: str = DEFAULT_EFFORT) -> None:
+    def __init__(
+        self, model: str = DEFAULT_MODELS["anthropic"], effort: str = DEFAULT_EFFORT
+    ) -> None:
         try:
             import anthropic
         except ImportError as exc:  # pragma: no cover - depends on install
@@ -169,13 +173,77 @@ class AnthropicProvider:
         )
 
 
+# -- gemini ------------------------------------------------------------------
+
+
+class GeminiProvider:
+    """Gemini via google-genai. Reads GEMINI_API_KEY (or GOOGLE_API_KEY)."""
+
+    name = "gemini"
+
+    def __init__(self, model: str = DEFAULT_MODELS["gemini"]) -> None:
+        try:
+            from google import genai
+            from google.genai import errors, types
+        except ImportError as exc:  # pragma: no cover - depends on install
+            raise LLMError("google-genai is not installed: pip install -e '.[gemini]'") from exc
+        self._errors, self._types = errors, types
+        try:
+            self.client = genai.Client()
+        except ValueError as exc:  # raised when no API key is configured
+            raise LLMError(f"Gemini client: {exc} (set GEMINI_API_KEY)") from exc
+        self.model = model
+
+    def complete(self, req: LLMRequest) -> LLMResponse:
+        types = self._types
+        config = types.GenerateContentConfig(
+            system_instruction=req.system,
+            max_output_tokens=req.max_tokens,
+        )
+        if req.json_schema is not None:
+            config.response_mime_type = "application/json"
+            config.response_json_schema = req.json_schema
+        try:
+            response = self.client.models.generate_content(
+                model=self.model, contents=req.user, config=config
+            )
+        except self._errors.APIError as exc:
+            raise LLMError(f"Gemini API error {exc.code}: {exc.message}") from exc
+        feedback = response.prompt_feedback
+        if feedback is not None and feedback.block_reason is not None:
+            raise LLMError(f"Gemini blocked the prompt ({feedback.block_reason})")
+        if not response.candidates:
+            raise LLMError("Gemini returned no candidates")
+        finish = response.candidates[0].finish_reason
+        finish_name = getattr(finish, "name", None) or str(finish)
+        if finish_name == "MAX_TOKENS":
+            raise LLMError("output hit max_output_tokens; increase max_tokens")
+        if finish_name not in ("STOP", "FINISH_REASON_UNSPECIFIED", "None"):
+            raise LLMError(f"Gemini stopped early (finish_reason={finish_name})")
+        text = response.text or ""
+        if not text:
+            raise LLMError("Gemini returned an empty response")
+        usage = response.usage_metadata
+        output_tokens = None
+        if usage is not None:
+            # thinking tokens are billed as output, so count them
+            output_tokens = (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0)
+        return LLMResponse(
+            text=text,
+            model=response.model_version or self.model,
+            input_tokens=usage.prompt_token_count if usage is not None else None,
+            output_tokens=output_tokens,
+            stop_reason=finish_name.lower(),
+        )
+
+
 # -- replay / record ---------------------------------------------------------
 
 
 class ReplayProvider:
     name = "replay"
 
-    def __init__(self, cassette_dir: str | Path, model: str = DEFAULT_MODEL) -> None:
+    def __init__(self, cassette_dir: str | Path, model: str) -> None:
         self.dir = Path(cassette_dir)
         self.model = model
 
@@ -208,19 +276,29 @@ class RecordingProvider:
 def make_provider(
     name: str | None = None, model: str | None = None, cassette_dir: str | Path | None = None
 ) -> Provider:
-    name = name or os.environ.get("PWE_PROVIDER", "fake")
-    model = model or os.environ.get("PWE_MODEL")
-    effort = os.environ.get("PWE_EFFORT", DEFAULT_EFFORT)
-    cassette_dir = cassette_dir or os.environ.get("PWE_CASSETTES", "datasets/cassettes")
+    name = name or os.environ.get("BW_PROVIDER", "fake")
+    model = model or os.environ.get("BW_MODEL")
+    effort = os.environ.get("BW_EFFORT", DEFAULT_EFFORT)
+    cassette_dir = cassette_dir or os.environ.get("BW_CASSETTES", "datasets/cassettes")
+    real = os.environ.get("BW_RECORD_PROVIDER", DEFAULT_REAL_PROVIDER)
+
+    def make_real(kind: str) -> Provider:
+        if kind == "gemini":
+            return GeminiProvider(model or DEFAULT_MODELS["gemini"])
+        if kind == "anthropic":
+            return AnthropicProvider(model or DEFAULT_MODELS["anthropic"], effort)
+        raise ValueError(f"unknown real provider {kind!r} (gemini | anthropic)")
+
     if name == "fake":
         return FakeProvider(model or "fake-model")
-    if name == "anthropic":
-        return AnthropicProvider(model or DEFAULT_MODEL, effort)
+    if name in ("gemini", "anthropic"):
+        return make_real(name)
     if name == "replay":
-        return ReplayProvider(cassette_dir, model or DEFAULT_MODEL)
+        # the cassette key includes the model, so replay with the model that recorded
+        return ReplayProvider(cassette_dir, model or DEFAULT_MODELS.get(real, real))
     if name == "record":
-        return RecordingProvider(AnthropicProvider(model or DEFAULT_MODEL, effort), cassette_dir)
-    raise ValueError(f"unknown provider {name!r} (fake | anthropic | replay | record)")
+        return RecordingProvider(make_real(real), cassette_dir)
+    raise ValueError(f"unknown provider {name!r} (fake | gemini | anthropic | replay | record)")
 
 
 def call(conn: sqlite3.Connection, provider: Provider, req: LLMRequest) -> tuple[str, LLMResponse]:

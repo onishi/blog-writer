@@ -1,4 +1,4 @@
-"""`pwe` command line.
+"""`bw` command line.
 
 Every command is safe to re-run: imports are idempotent, splits never move, and batch
 commands skip work that is already done.
@@ -26,18 +26,17 @@ def _repo_root() -> Path:
 def _db_path(args) -> Path:
     if args.db:
         return Path(args.db)
-    if env := os.environ.get("PWE_DB"):
+    if env := os.environ.get("BW_DB"):
         return Path(env)
-    return _repo_root() / "datasets" / "pwe.sqlite"
+    return _repo_root() / "datasets" / "bw.sqlite"
 
 
 def _provider(args) -> llm.Provider:
-    cassettes = os.environ.get("PWE_CASSETTES") or _repo_root() / "datasets" / "cassettes"
+    cassettes = os.environ.get("BW_CASSETTES") or _repo_root() / "datasets" / "cassettes"
     provider = llm.make_provider(args.provider, args.model, cassettes)
     if provider.name == "fake":
         print(
-            "note: provider=fake — outputs are synthetic; use --provider anthropic for real "
-            "results",
+            "note: provider=fake — outputs are synthetic; use --provider gemini for real results",
             file=sys.stderr,
         )
     return provider
@@ -161,17 +160,19 @@ def cmd_status(args, conn) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="pwe", description="Blog Writer — local CLI")
-    p.add_argument("--db", help="SQLite path (default: $PWE_DB or <repo>/datasets/pwe.sqlite)")
+    p = argparse.ArgumentParser(prog="bw", description="Blog Writer — local CLI")
+    p.add_argument("--db", help="SQLite path (default: $BW_DB or <repo>/datasets/bw.sqlite)")
     sub = p.add_subparsers(dest="command", required=True)
 
     def llm_opts(sp):
         sp.add_argument(
             "--provider",
-            choices=["fake", "anthropic", "replay", "record"],
-            help="default: $PWE_PROVIDER or fake",
+            choices=["fake", "gemini", "anthropic", "replay", "record"],
+            help="default: $BW_PROVIDER or fake",
         )
-        sp.add_argument("--model", help=f"default: $PWE_MODEL or {llm.DEFAULT_MODEL}")
+        sp.add_argument(
+            "--model", help=f"default: $BW_MODEL or the provider default ({llm.DEFAULT_MODELS})"
+        )
         sp.add_argument("--max-calls", type=int, help="stop after this many LLM calls")
 
     sp = sub.add_parser("import", help="import a Hatena Blog export (MT format)")

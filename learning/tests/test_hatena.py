@@ -1,6 +1,6 @@
 from conftest import FIXTURE
 
-from pwe import hatena
+from bw import hatena
 
 
 def test_parse_fixture():

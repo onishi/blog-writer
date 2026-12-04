@@ -1,4 +1,4 @@
-from pwe.normalize import (
+from bw.normalize import (
     apply_footers,
     detect_footers,
     html_to_segments,

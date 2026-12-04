@@ -16,32 +16,32 @@
 ## 必要なもの
 
 - Python 3.12 以上
-- 実際の LLM で試す場合：Anthropic API の認証（下記）
+- 実際の LLM で試す場合：Gemini API の API キー（下記）
 
 ## インストール
 
 ```sh
 python3 -m venv learning/.venv
-learning/.venv/bin/pip install -e 'learning[anthropic]'
-source learning/.venv/bin/activate   # これで `pwe` コマンドが使えます
+learning/.venv/bin/pip install -e 'learning[gemini]'
+source learning/.venv/bin/activate   # これで `bw` コマンドが使えます
 ```
 
-[uv](https://docs.astral.sh/uv/) を使う場合は `uv venv learning/.venv && uv pip install -p learning/.venv -e 'learning[anthropic]'` でも構いません。
+[uv](https://docs.astral.sh/uv/) を使う場合は `uv venv learning/.venv && uv pip install -p learning/.venv -e 'learning[gemini]'` でも構いません。
 
 ## まず試す（架空のサンプル記事で）
 
 API キーなし、費用なしで一通り動かせます。リポジトリのルートで実行します。
 
 ```sh
-pwe import tests/fixtures/hatena-sample.txt --blog-url https://sample.example.com
-pwe split --ratios 0.6,0.2,0.2      # サンプルは記事が少ないので検証用を多めにする
-pwe make-eval-tasks                  # 既定は fake（オフラインのダミー出力）
-pwe baseline
-pwe evaluate
-pwe status
+bw import tests/fixtures/hatena-sample.txt --blog-url https://sample.example.com
+bw split --ratios 0.6,0.2,0.2      # サンプルは記事が少ないので検証用を多めにする
+bw make-eval-tasks                  # 既定は fake（オフラインのダミー出力）
+bw baseline
+bw evaluate
+bw status
 ```
 
-データは `datasets/pwe.sqlite` に保存されます。サンプルで試したあと実データを入れるときは、このファイルを消すか、`--db` か環境変数 `PWE_DB` で別のファイルを指定してください。
+データは `datasets/bw.sqlite` に保存されます。サンプルで試したあと実データを入れるときは、このファイルを消すか、`--db` か環境変数 `BW_DB` で別のファイルを指定してください。
 
 ## 自分のブログで使う
 
@@ -49,31 +49,31 @@ pwe status
 2. 取り込みと分割をします。分割の比率と乱数のシードは最初の実行で固定され、あとから変えられません。
 
    ```sh
-   pwe import ~/Downloads/example.hatenablog.com.export.txt --blog-url https://example.hatenablog.com
-   pwe split                           # 既定：学習 90% / 検証 5% / テスト 5%
+   bw import ~/Downloads/example.hatenablog.com.export.txt --blog-url https://example.hatenablog.com
+   bw split                           # 既定：学習 90% / 検証 5% / テスト 5%
    ```
 
    フッターは複数の記事の末尾に繰り返し出てくる段落から自動で見つけます。見つからない定型文は `--footer-pattern '正規表現'` で指定できます。
 
-3. LLM の認証をします。
+3. Gemini の API キーを設定します。キーは [Google AI Studio](https://aistudio.google.com/apikey) で作れます。
 
    ```sh
-   ant auth login                      # または ANTHROPIC_API_KEY を設定
+   export GEMINI_API_KEY=...
    ```
 
 4. 評価タスクとベースラインを作ります。**ここから API の利用料がかかります。** まず `--max-calls` で件数を絞って試してください。
 
    ```sh
-   pwe make-eval-tasks --provider anthropic --max-calls 5
-   pwe baseline --provider anthropic --max-calls 5
-   pwe evaluate
+   bw make-eval-tasks --provider gemini --max-calls 5
+   bw baseline --provider gemini --max-calls 5
+   bw evaluate
    ```
 
-   どのコマンドも途中で止めて再実行すると、終わった分は飛ばして続きから処理します。失敗した記事は `pwe status` の `open_failures` に出て、再実行すると処理し直します。
+   どのコマンドも途中で止めて再実行すると、終わった分は飛ばして続きから処理します。失敗した記事は `bw status` の `open_failures` に出て、再実行すると処理し直します。
 
 ### 評価結果の読み方
 
-`pwe evaluate` は、条件ごとに原文との距離（0 が同じ、大きいほど遠い）を出します。
+`bw evaluate` は、条件ごとに原文との距離（0 が同じ、大きいほど遠い）を出します。
 
 | 列 | 意味 |
 |---|---|
@@ -87,27 +87,27 @@ pwe status
 
 | コマンド | 内容 |
 |---|---|
-| `pwe import FILE` | はてなブログのエクスポートを取り込む |
-| `pwe split` | 学習・検証・テストに分ける（一度決まった記事の分割は変わらない） |
-| `pwe make-eval-tasks` | 検証用の記事から執筆依頼を作る |
-| `pwe baseline` | 通常の LLM で記事を生成する |
-| `pwe evaluate` | 生成文と原文の距離を測る（`--json` で詳細） |
-| `pwe status` | 記事数、分割、評価データ、LLM の使用量、最近のジョブ |
+| `bw import FILE` | はてなブログのエクスポートを取り込む |
+| `bw split` | 学習・検証・テストに分ける（一度決まった記事の分割は変わらない） |
+| `bw make-eval-tasks` | 検証用の記事から執筆依頼を作る |
+| `bw baseline` | 通常の LLM で記事を生成する |
+| `bw evaluate` | 生成文と原文の距離を測る（`--json` で詳細） |
+| `bw status` | 記事数、分割、評価データ、LLM の使用量、最近のジョブ |
 
 ## 設定（環境変数）
 
 | 変数 | 既定値 | 内容 |
 |---|---|---|
-| `PWE_DB` | `datasets/pwe.sqlite` | データベースのパス |
-| `PWE_PROVIDER` | `fake` | `fake`（オフライン）／`anthropic`／`record`（呼び出して保存）／`replay`（保存済みを再生） |
-| `PWE_MODEL` | `claude-opus-5-5` | 使うモデル |
-| `PWE_EFFORT` | `medium` | モデルの思考の深さ（`low`〜`max`） |
-| `PWE_CASSETTES` | `datasets/cassettes` | `record`／`replay` の保存先 |
+| `BW_DB` | `datasets/bw.sqlite` | データベースのパス |
+| `BW_PROVIDER` | `fake` | `fake`（オフライン）／`gemini`／`record`（呼び出して保存）／`replay`（保存済みを再生） |
+| `BW_MODEL` | `gemini-3.8-flash` | 使うモデル（例：`gemini-4-hydrogen`） |
+| `BW_CASSETTES` | `datasets/cassettes` | `record`／`replay` の保存先 |
+| `GEMINI_API_KEY` | なし | Gemini の API キー |
 
 ## データとプライバシー
 
 - 記事本文、評価データ、生成結果、LLM の記録はすべて `datasets/` 以下のローカルファイルにだけ保存します。`datasets/`・`models/`・`evaluations/` は Git の管理外です。
-- `--provider anthropic` を使うと、検証用の記事本文と執筆依頼が Anthropic の API に送られます。
+- `--provider gemini` を使うと、検証用の記事本文と執筆依頼が Google の Gemini API に送られます。無料枠では、送った内容が Google の製品改善に使われることがあります。下書きなど公開していない文章を扱うときは、Gemini API の利用規約を確認してください。
 - 記事の原文は書き換えずに保存します。再取り込みで本文が変わった場合も、前の版を残します。
 
 ## ドキュメント

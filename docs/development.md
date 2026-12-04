@@ -5,8 +5,8 @@
 ## リポジトリ構成
 
 ```text
-learning/                  Python CLI（pwe）・学習・評価
-  src/pwe/
+learning/                  Python CLI（bw）・学習・評価
+  src/bw/
     cli.py                 コマンド定義
     db.py                  SQLite 接続とマイグレーション
     migrations/NNNN_*.sql  スキーマ（連番、追加のみ）
@@ -15,7 +15,7 @@ learning/                  Python CLI（pwe）・学習・評価
     importer.py            冪等な取り込み、版の履歴
     split.py               近似重複のグループ化と学習・検証・テストの分割
     corpus.py              記事の読み出し口（保留記事のガード）
-    llm.py                 LLM プロバイダー（fake／anthropic／record／replay）
+    llm.py                 LLM プロバイダー（fake／gemini／anthropic／record／replay）
     features.py            統計的な文体特徴と距離
     evaluation.py          評価タスク、ベースライン、評価
   tests/                   pytest
@@ -31,7 +31,7 @@ docs/                      仕様・計画・ADR・報告
 
 ```sh
 python3 -m venv learning/.venv
-learning/.venv/bin/pip install -e 'learning[dev,anthropic]'
+learning/.venv/bin/pip install -e 'learning[dev,gemini]'
 cd learning
 .venv/bin/pytest -q
 .venv/bin/ruff check src tests ../tests/fixtures
@@ -63,7 +63,7 @@ python3 tests/fixtures/make_hatena_fixture.py > tests/fixtures/hatena-sample.txt
 | `generation_runs` | 生成結果（条件、モデル、プロンプト版、入力ハッシュ） |
 | `evaluation_runs` | 評価結果（条件ごとの要約と記事ごとの詳細） |
 
-スキーマを変えるときは `learning/src/pwe/migrations/` に連番の SQL を追加する。既存のマイグレーションは書き換えない。
+スキーマを変えるときは `learning/src/bw/migrations/` に連番の SQL を追加する。既存のマイグレーションは書き換えない。
 
 ## 守ること
 

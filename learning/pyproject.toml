@@ -1,16 +1,17 @@
 [project]
-name = "pwe"
+name = "blog-writer"
 version = "0.1.0"
 description = "Blog Writer — local learning CLI"
 requires-python = ">=3.12"
 dependencies = []
 
 [project.optional-dependencies]
+gemini = ["google-genai>=3"]
 anthropic = ["anthropic>=2"]
 dev = ["pytest>=8", "ruff>=0.6"]
 
 [project.scripts]
-pwe = "pwe.cli:main"
+bw = "bw.cli:main"
 
 [build-system]
 requires = ["setuptools>=69"]
@@ -20,7 +21,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-pwe = ["migrations/*.sql"]
+bw = ["migrations/*.sql"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -8,11 +8,11 @@
 | ROADMAP | 内容 | 場所 |
 |---|---|---|
 | 0-A | リポジトリ雛形、CI（fixture のみ）、README、ADR 0001–0005 | `learning/`, `.github/workflows/`, `docs/adr/` |
-| 0-B | SQLite スキーマとマイグレーションの仕組み | `learning/src/pwe/migrations/`, `db.py` |
+| 0-B | SQLite スキーマとマイグレーションの仕組み | `learning/src/bw/migrations/`, `db.py` |
 | 0-C | はてなブログのエクスポート（MT 形式）の取り込み。冪等、原文の履歴、失敗一覧 | `hatena.py`, `importer.py` |
 | 0-D | 正規化：見出し・段落・箇条書き・脚注／引用・コード・埋め込み・表／フッターの自動検出 | `normalize.py` |
 | 0-E | 近似重複のグループ化と、固定される分割。保留記事のガード | `split.py`, `corpus.py` |
-| 0-F | 評価タスク（ブリーフ）、漏れの検査、ベースライン生成、統計評価、LLM 抽象化（fake／anthropic／record／replay） | `evaluation.py`, `llm.py`, `features.py` |
+| 0-F | 評価タスク（ブリーフ）、漏れの検査、ベースライン生成、統計評価、LLM 抽象化（fake／gemini／anthropic／record／replay） | `evaluation.py`, `llm.py`, `features.py` |
 
 CLI：`import`, `split`, `make-eval-tasks`, `baseline`, `evaluate`, `status`
 
@@ -44,12 +44,12 @@ fake プロバイダーの出力はダミーなので、この評価の数値に
 
 **実データでは何も確かめていない。** 実記事の提供がないため、すべて架空のサンプル（`tests/fixtures/hatena-sample.txt`）で動作を確認した。SPEC §12 のとおり、文体再現性は未検証として扱う。
 
-また、Anthropic API はまだ一度も呼んでいない。`anthropic` プロバイダーは SDK の型と引数が合うことまでは確かめたが、実際の応答（構造化出力、トークン数）は確かめていない。
+また、実際の LLM の API はまだ一度も呼んでいない。`gemini` プロバイダーは SDK の型と引数が合うことと、スタブの応答の扱いまでは確かめたが、実際の応答（構造化出力、トークン数）は確かめていない。
 
 ## 未解決事項・既知の制約
 
 - 実データ：記事数、エクスポートの実際の HTML の形（埋め込み、はてな記法から変換された部分、フッター）。
-- 予算と使うモデル：既定は `claude-opus-5-5`（effort `medium`）。費用はトークン数だけ記録していて、金額は出していない。
+- 予算と使うモデル：Gemini を使う。既定は `gemini-3.8-flash`。費用はトークン数だけ記録していて、金額は出していない。
 - 分割の比率：サンプルでは 0.6／0.2／0.2 にした。実データでは既定の 0.9／0.05／0.05 を想定。記事が数百件以下なら、検証用が少なすぎないか確認が要る。
 - 評価：統計の距離だけ。LLM による評価と本人のブラインド比較は Phase 2–3。`human_other` は文字数の近い学習用の記事 1 件との比較で、ばらつきが大きい。
 - 近似重複のしきい値 0.7 は実データで調整する（ADR 0004）。
@@ -58,6 +58,6 @@ fake プロバイダーの出力はダミーなので、この評価の数値に
 
 ## 次フェーズへの申し送り
 
-1. 実際のエクスポートを取り込み、`pwe status` で件数・分割・フッターの検出結果を確認する。
-2. `--provider anthropic --max-calls 5` で評価タスクとベースラインを少数作り、ブリーフの質と漏れのスコアを目で確かめる。
+1. 実際のエクスポートを取り込み、`bw status` で件数・分割・フッターの検出結果を確認する。
+2. `--provider gemini --max-calls 5` で評価タスクとベースラインを少数作り、ブリーフの質と漏れのスコアを目で確かめる。
 3. 問題がなければ Phase 1（特徴抽出・検索）へ。特徴抽出と検索は `corpus.learning_articles()` だけを使うこと。

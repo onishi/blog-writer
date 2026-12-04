@@ -1,7 +1,7 @@
 import pytest
 from conftest import BLOG, FIXTURE
 
-from pwe import importer, split
+from bw import importer, split
 
 
 def test_near_duplicate_repost_shares_group_and_split(loaded):

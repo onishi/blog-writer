@@ -118,7 +118,7 @@ def dataset_id_for(conn: sqlite3.Connection, provider: llm.Provider) -> tuple[st
         "SELECT split_version FROM source_articles WHERE split = 'validation' LIMIT 1"
     ).fetchone()
     if row is None:
-        raise RuntimeError("no validation articles; run `pwe split` first")
+        raise RuntimeError("no validation articles; run `bw split` first")
     split_version = row[0]
     return stable_id(
         "evalset", split_version, EVAL_TASK_PROMPT_VERSION, provider.model
@@ -207,7 +207,7 @@ def make_eval_tasks(
 def latest_dataset(conn: sqlite3.Connection) -> str:
     row = conn.execute("SELECT id FROM eval_datasets ORDER BY created_at DESC LIMIT 1").fetchone()
     if row is None:
-        raise RuntimeError("no eval dataset; run `pwe make-eval-tasks` first")
+        raise RuntimeError("no eval dataset; run `bw make-eval-tasks` first")
     return row[0]
 
 

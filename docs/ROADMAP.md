@@ -69,7 +69,7 @@ datasets/                  # Git 管理外
 models/                    # Git 管理外
 evaluations/               # 実データ・結果は Git 管理外
 tests/fixtures/            # 架空のテストデータ
-docs/SPEC.md               # 現在はルートの SPEC.md。docs/ へ移すかは Phase 0 で決める
+docs/                      # SPEC.md・ROADMAP.md・ADR・フェーズ報告
 docs/adr/                  # ADR
 ```
 
@@ -196,7 +196,6 @@ docs/adr/                  # ADR
 #### 判断・確認事項
 
 - 実記事数、エクスポート形式、ブログ URL、使用 LLM、予算（SPEC.md §11 の未確定事項）
-- SPEC.md を `docs/` に移すか
 
 ---
 

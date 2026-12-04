@@ -1,1 +1,121 @@
-# blog-writer
+# Personal Writing Engine（仮称）
+
+自分の過去のブログ記事から文体と編集方針を学び、自分らしい文章を書く手伝いをするツールです。記事を代わりに書く AI ではなく、「自分の文章を書く能力」を持つ AI を育てることを目指しています。
+
+> **現在の状態：Phase 0（ローカルのデータセット・評価設計）**
+> 使えるのはローカルの CLI だけです。はてなブログの記事を取り込み、評価用データを作り、通常の LLM（ベースライン）がどれだけ本人の文体から離れているかを測れます。文体の学習や執筆画面はまだありません。今後の予定は [docs/ROADMAP.md](docs/ROADMAP.md) を見てください。
+
+## できること（Phase 0）
+
+- はてなブログのエクスポートファイルの取り込み（何度実行しても重複しません）
+- 本文の正規化：引用・コード・埋め込み・定型フッターを本人の文章から分けます
+- 学習用・検証用・テスト用への記事の分割（似た記事は同じ側に入ります）
+- 検証用の記事から「執筆依頼（ブリーフ）」を作り、LLM に書かせるベースライン生成
+- 文長・語尾・段落などの統計で、生成文と原文の距離を測る評価
+
+## 必要なもの
+
+- Python 3.12 以上
+- 実際の LLM で試す場合：Anthropic API の認証（下記）
+
+## インストール
+
+```sh
+python3 -m venv learning/.venv
+learning/.venv/bin/pip install -e 'learning[anthropic]'
+source learning/.venv/bin/activate   # これで `pwe` コマンドが使えます
+```
+
+[uv](https://docs.astral.sh/uv/) を使う場合は `uv venv learning/.venv && uv pip install -p learning/.venv -e 'learning[anthropic]'` でも構いません。
+
+## まず試す（架空のサンプル記事で）
+
+API キーなし、費用なしで一通り動かせます。リポジトリのルートで実行します。
+
+```sh
+pwe import tests/fixtures/hatena-sample.txt --blog-url https://sample.example.com
+pwe split --ratios 0.6,0.2,0.2      # サンプルは記事が少ないので検証用を多めにする
+pwe make-eval-tasks                  # 既定は fake（オフラインのダミー出力）
+pwe baseline
+pwe evaluate
+pwe status
+```
+
+データは `datasets/pwe.sqlite` に保存されます。サンプルで試したあと実データを入れるときは、このファイルを消すか、`--db` か環境変数 `PWE_DB` で別のファイルを指定してください。
+
+## 自分のブログで使う
+
+1. はてなブログの管理画面から記事をエクスポートします（Movable Type 形式のテキストファイル）。
+2. 取り込みと分割をします。分割の比率と乱数のシードは最初の実行で固定され、あとから変えられません。
+
+   ```sh
+   pwe import ~/Downloads/example.hatenablog.com.export.txt --blog-url https://example.hatenablog.com
+   pwe split                           # 既定：学習 90% / 検証 5% / テスト 5%
+   ```
+
+   フッターは複数の記事の末尾に繰り返し出てくる段落から自動で見つけます。見つからない定型文は `--footer-pattern '正規表現'` で指定できます。
+
+3. LLM の認証をします。
+
+   ```sh
+   ant auth login                      # または ANTHROPIC_API_KEY を設定
+   ```
+
+4. 評価タスクとベースラインを作ります。**ここから API の利用料がかかります。** まず `--max-calls` で件数を絞って試してください。
+
+   ```sh
+   pwe make-eval-tasks --provider anthropic --max-calls 5
+   pwe baseline --provider anthropic --max-calls 5
+   pwe evaluate
+   ```
+
+   どのコマンドも途中で止めて再実行すると、終わった分は飛ばして続きから処理します。失敗した記事は `pwe status` の `open_failures` に出て、再実行すると処理し直します。
+
+### 評価結果の読み方
+
+`pwe evaluate` は、条件ごとに原文との距離（0 が同じ、大きいほど遠い）を出します。
+
+| 列 | 意味 |
+|---|---|
+| `overall` | 文長・句読点・文字種などの指標と、語尾の分布の距離の平均 |
+| `endings` | 語尾（です・ます／だ・である／た など）の分布の違い |
+| `length` | 文字数の違い |
+
+条件 `human_other` は、同じ本人が書いた別の記事（文字数が近いもの）と原文の距離です。本人どうしでもこのくらい離れる、という目安として見てください。`plain_llm` がこれより大きく離れていれば、通常の LLM は本人の文体から外れているということです。この指標は統計だけを見ています。本人らしさを判断する唯一の基準ではありません。
+
+## コマンド
+
+| コマンド | 内容 |
+|---|---|
+| `pwe import FILE` | はてなブログのエクスポートを取り込む |
+| `pwe split` | 学習・検証・テストに分ける（一度決まった記事の分割は変わらない） |
+| `pwe make-eval-tasks` | 検証用の記事から執筆依頼を作る |
+| `pwe baseline` | 通常の LLM で記事を生成する |
+| `pwe evaluate` | 生成文と原文の距離を測る（`--json` で詳細） |
+| `pwe status` | 記事数、分割、評価データ、LLM の使用量、最近のジョブ |
+
+## 設定（環境変数）
+
+| 変数 | 既定値 | 内容 |
+|---|---|---|
+| `PWE_DB` | `datasets/pwe.sqlite` | データベースのパス |
+| `PWE_PROVIDER` | `fake` | `fake`（オフライン）／`anthropic`／`record`（呼び出して保存）／`replay`（保存済みを再生） |
+| `PWE_MODEL` | `claude-opus-5-5` | 使うモデル |
+| `PWE_EFFORT` | `medium` | モデルの思考の深さ（`low`〜`max`） |
+| `PWE_CASSETTES` | `datasets/cassettes` | `record`／`replay` の保存先 |
+
+## データとプライバシー
+
+- 記事本文、評価データ、生成結果、LLM の記録はすべて `datasets/` 以下のローカルファイルにだけ保存します。`datasets/`・`models/`・`evaluations/` は Git の管理外です。
+- `--provider anthropic` を使うと、検証用の記事本文と執筆依頼が Anthropic の API に送られます。
+- 記事の原文は書き換えずに保存します。再取り込みで本文が変わった場合も、前の版を残します。
+
+## ドキュメント
+
+| ファイル | 内容 |
+|---|---|
+| [docs/SPEC.md](docs/SPEC.md) | プロダクト仕様 |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | 開発計画（フェーズごとのタスクと完了条件） |
+| [docs/development.md](docs/development.md) | 開発者向け：構成、テスト、データモデル |
+| [docs/adr/](docs/adr/) | 技術選定の記録 |
+| [docs/reports/](docs/reports/) | フェーズごとの報告 |

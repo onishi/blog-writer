@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://personal-writing-engine.local/schema/eval-task.schema.json",
+  "title": "EvalTask",
+  "description": "A re-generation task built from a held-out article. The brief describes what to write without the original wording.",
+  "type": "object",
+  "properties": {
+    "id": { "type": "string" },
+    "dataset_id": { "type": "string" },
+    "article_id": { "type": "string" },
+    "leakage_score": { "type": "number", "minimum": 0, "maximum": 1 },
+    "flagged": { "type": "boolean" },
+    "brief": {
+      "type": "object",
+      "properties": {
+        "theme": { "type": "string" },
+        "purpose": { "type": "string" },
+        "audience": { "type": "string" },
+        "key_points": { "type": "array", "items": { "type": "string" } },
+        "tone_notes": { "type": "string" },
+        "target_length": { "type": "integer", "minimum": 1 },
+        "title_hint": { "type": ["string", "null"] }
+      },
+      "required": ["theme", "purpose", "audience", "key_points", "tone_notes", "target_length"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["id", "dataset_id", "article_id", "leakage_score", "flagged", "brief"],
+  "additionalProperties": false
+}

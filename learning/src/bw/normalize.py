@@ -3,7 +3,8 @@
 A segment is a dict: {"kind", "text", "heading_path", "level"?}. Kinds:
 
 - heading, paragraph, list, footnote — the author's own text; used for style analysis
-- quote, code, embed, table          — kept but excluded from style analysis
+- quote, code, embed, table, link    — kept but excluded from style analysis
+                                      (link = a paragraph that is only a URL)
 - footer                              — boilerplate detected across a source; excluded
 
 Nothing is deleted: excluded kinds stay in `segments` so that later phases can still show
@@ -19,9 +20,16 @@ import re
 from collections import Counter
 from html.parser import HTMLParser
 
-NORMALIZER_VERSION = "norm-1"
+NORMALIZER_VERSION = "norm-2"
 
 OWN_KINDS = frozenset({"heading", "paragraph", "list", "footnote"})
+
+_URL_ONLY = re.compile(r"https?://\S+")
+
+
+def _url_kind(kind: str, text: str) -> str:
+    return "link" if kind == "paragraph" and _URL_ONLY.fullmatch(text) else kind
+
 
 _HEADINGS = {"h1": 1, "h2": 2, "h3": 3, "h4": 4, "h5": 5, "h6": 6}
 _BLOCK_TAGS = {"p", "div", "section", "article", "ul", "ol", "li", "dl", "dt", "dd", "hr"}
@@ -71,7 +79,7 @@ class _HtmlSegmenter(HTMLParser):
         text = _clean(text)
         if not text:
             return
-        seg = {"kind": kind, "text": text, "heading_path": self._path()}
+        seg = {"kind": _url_kind(kind, text), "text": text, "heading_path": self._path()}
         seg.update(extra)
         self.segments.append(seg)
 
@@ -229,7 +237,9 @@ def markdown_to_segments(md: str) -> list[dict]:
         nonlocal para, para_kind
         text = _clean("\n".join(para))
         if text:
-            segments.append({"kind": para_kind, "text": text, "heading_path": path()})
+            segments.append(
+                {"kind": _url_kind(para_kind, text), "text": text, "heading_path": path()}
+            )
         para, para_kind = [], "paragraph"
 
     lines = md.replace("\r\n", "\n").split("\n")

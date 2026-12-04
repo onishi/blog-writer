@@ -76,3 +76,11 @@ def test_footer_detection_is_idempotent():
 def test_footer_pattern():
     segs = html_to_segments("<p>本文。</p><p>PR: 広告です</p>")
     assert kinds(apply_footers(segs, set(), [r"^PR:"])) == ["paragraph", "footer"]
+
+
+def test_url_only_paragraph_is_a_link():
+    segs = html_to_segments(
+        "<p>https://example.com/a</p><p>詳しくは https://example.com を見て。</p>"
+    )
+    assert kinds(segs) == ["link", "paragraph"]
+    assert kinds(markdown_to_segments("https://example.com/x\n\n本文")) == ["link", "paragraph"]

@@ -87,3 +87,8 @@ def test_schema_file_matches_code():
     for key, spec in evaluation.EVAL_TASK_SCHEMA["properties"].items():
         assert brief["properties"][key] == spec
     assert set(evaluation.EVAL_TASK_SCHEMA["required"]) <= set(brief["required"])
+
+
+def test_short_articles_are_skipped(loaded):
+    result = evaluation.make_eval_tasks(loaded, llm.FakeProvider(), min_chars=10**6)
+    assert result.done == 0 and result.too_short > 0

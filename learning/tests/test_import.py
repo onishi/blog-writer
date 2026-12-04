@@ -67,3 +67,40 @@ def test_draft_is_kept_but_not_learned(loaded):
 
 def test_migrations_rerun_is_noop(conn):
     assert db.migrate(conn) == []
+
+
+def test_empty_bodies_are_not_exact_duplicates(conn, tmp_path):
+    entries = []
+    for i in range(3):
+        entries += [
+            f"TITLE: 写真{i}",
+            f"BASENAME: 2020/01/0{i + 1}/0",
+            "STATUS: Publish",
+            f"DATE: 01/0{i + 1}/2020 00:00:00",
+            "-----",
+            "BODY:",
+            '<p><img src="https://example.com/p.jpg" /></p>',
+            "-----",
+            "--------",
+        ]
+    path = tmp_path / "export.txt"
+    path.write_text("\n".join(entries), encoding="utf-8")
+    assert importer.import_hatena(conn, path).exact_duplicates == []
+
+
+def test_normalizer_upgrade_renormalizes_on_reimport(loaded):
+    loaded.execute("UPDATE source_articles SET normalizer_version = 'old', normalized_body = ''")
+    loaded.commit()
+    result = importer.import_hatena(loaded, FIXTURE, blog_url=BLOG)
+    assert result.unchanged == 35
+    stale = loaded.execute(
+        "SELECT COUNT(*) FROM source_articles WHERE normalizer_version != ?",
+        (importer.NORMALIZER_VERSION,),
+    ).fetchone()[0]
+    assert stale == 0
+    assert (
+        loaded.execute(
+            "SELECT COUNT(*) FROM source_articles WHERE normalized_body = ''"
+        ).fetchone()[0]
+        == 0
+    )

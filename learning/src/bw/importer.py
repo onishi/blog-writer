@@ -168,7 +168,12 @@ def import_hatena(
                     (job_id, ext, repr(exc)),
                 )
 
-    if result.created or result.updated:
+    stale = conn.execute(
+        "SELECT COUNT(*) FROM source_articles WHERE source_id = ?"
+        " AND (normalizer_version IS NULL OR normalizer_version != ?)",
+        (source_id, NORMALIZER_VERSION),
+    ).fetchone()[0]
+    if result.created or result.updated or stale:
         renormalize_source(conn, source_id)
     result.exact_duplicates = find_exact_duplicates(conn, source_id)
 
@@ -213,9 +218,13 @@ def renormalize_source(conn: sqlite3.Connection, source_id: str) -> int:
 
 
 def find_exact_duplicates(conn: sqlite3.Connection, source_id: str) -> list[tuple[str, str]]:
-    """Articles with an identical normalized body (e.g. reposts). Reported, not removed."""
+    """Articles with an identical, non-empty normalized body (e.g. reposts).
+
+    Reported, not removed. Articles with no own text (photo-only posts) are not duplicates.
+    """
     rows = conn.execute(
         "SELECT id, body_hash FROM source_articles WHERE source_id = ? AND body_hash IS NOT NULL"
+        " AND normalized_body != ''"
         " ORDER BY published_at, id",
         (source_id,),
     ).fetchall()

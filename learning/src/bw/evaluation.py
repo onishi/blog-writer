@@ -26,6 +26,7 @@ EVAL_TASK_PROMPT_VERSION = "evaltask-1"
 BASELINE_PROMPT_VERSION = "baseline-1"
 LEAKAGE_NGRAM = 8
 DEFAULT_LEAKAGE_THRESHOLD = 0.2
+DEFAULT_MIN_CHARS = 300  # shorter articles say too little to judge style
 
 EVAL_TASK_SCHEMA = {
     "type": "object",
@@ -81,6 +82,7 @@ class BatchResult:
     done: int = 0
     skipped: int = 0
     flagged: int = 0
+    too_short: int = 0
     failed: list[dict] = field(default_factory=list)
     calls: int = 0
 
@@ -129,6 +131,7 @@ def make_eval_tasks(
     conn: sqlite3.Connection,
     provider: llm.Provider,
     limit: int | None = None,
+    min_chars: int = DEFAULT_MIN_CHARS,
     max_calls: int | None = None,
     leakage_threshold: float = DEFAULT_LEAKAGE_THRESHOLD,
 ) -> BatchResult:
@@ -149,6 +152,8 @@ def make_eval_tasks(
     result = BatchResult(dataset_id=dataset_id)
     job_id = _start_job(conn, "make_eval_tasks", {"dataset_id": dataset_id})
     articles = held_out_articles(conn, "validation", purpose="make_eval_tasks")
+    result.too_short = sum(1 for a in articles if len(a["normalized_body"]) < min_chars)
+    articles = [a for a in articles if len(a["normalized_body"]) >= min_chars]
     if limit is not None:
         articles = articles[:limit]
     for art in articles:

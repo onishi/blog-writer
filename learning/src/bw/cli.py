@@ -77,6 +77,7 @@ def cmd_make_eval_tasks(args, conn) -> int:
         conn,
         _provider(args),
         limit=args.limit,
+        min_chars=args.min_chars,
         max_calls=args.max_calls,
         leakage_threshold=args.leakage_threshold,
     )
@@ -196,6 +197,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("make-eval-tasks", help="build briefs from validation articles")
     llm_opts(sp)
     sp.add_argument("--limit", type=int)
+    sp.add_argument(
+        "--min-chars",
+        type=int,
+        default=evaluation.DEFAULT_MIN_CHARS,
+        help="skip articles with less own text than this",
+    )
     sp.add_argument("--leakage-threshold", type=float, default=evaluation.DEFAULT_LEAKAGE_THRESHOLD)
     sp.set_defaults(func=cmd_make_eval_tasks)
 

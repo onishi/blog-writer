@@ -89,7 +89,7 @@ bw status
 |---|---|
 | `bw import FILE` | はてなブログのエクスポートを取り込む |
 | `bw split` | 学習・検証・テストに分ける（一度決まった記事の分割は変わらない） |
-| `bw make-eval-tasks` | 検証用の記事から執筆依頼を作る |
+| `bw make-eval-tasks` | 検証用の記事から執筆依頼を作る（本人の文章が 300 字未満の記事は使わない。`--min-chars` で変更） |
 | `bw baseline` | 通常の LLM で記事を生成する |
 | `bw evaluate` | 生成文と原文の距離を測る（`--json` で詳細） |
 | `bw status` | 記事数、分割、評価データ、LLM の使用量、最近のジョブ |

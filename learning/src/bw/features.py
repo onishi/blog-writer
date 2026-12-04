@@ -13,7 +13,7 @@ from collections import Counter
 
 from .normalize import OWN_KINDS
 
-FEATURE_VERSION = "feat-0"
+FEATURE_VERSION = "feat-1"
 
 _SENT_SPLIT = re.compile(r"(?<=[。．！？!?])|\n")
 _TRAILING = "」』）)】〕\"'”’…ー〜~ 　"
@@ -35,6 +35,15 @@ ENDING_CLASSES: list[tuple[str, tuple[str, ...]]] = [
     ("laugh", ("笑", "w", "ｗ")),
 ]
 ENDING_NAMES = [name for name, _ in ENDING_CLASSES] + ["other"]
+_POLITE = {"polite_past", "polite_neg", "polite_guess", "polite"}
+_PLAIN = {"dearu", "da", "past", "neg"}
+
+# First-person pronouns. 私 also matches 私立 etc.; good enough for a style signal.
+PRONOUNS = {
+    "boku": re.compile(r"僕|ぼく|ボク"),
+    "watashi": re.compile(r"私(?!立|鉄|服|物|有|的)|わたし|わたくし"),
+    "ore": re.compile(r"俺|おれ|オレ"),
+}
 
 SCALAR_METRICS = [
     "sent_len_mean",
@@ -53,6 +62,8 @@ SCALAR_METRICS = [
     "ascii_ratio",
     "heading_per_1k",
     "list_ratio",
+    "polite_share",
+    "first_person_per_1k",
 ]
 
 
@@ -107,6 +118,14 @@ def extract(segments: list[dict]) -> dict:
         "list_ratio": sum(1 for s in own if s["kind"] == "list") / max(1, len(own)),
         "endings": {name: endings.get(name, 0) / total_end for name in ENDING_NAMES},
     }
+    polite = sum(endings.get(n, 0) for n in _POLITE)
+    plain = sum(endings.get(n, 0) for n in _PLAIN)
+    # share of polite (です・ます) endings among polite + plain; 0.5 when undecidable
+    metrics["polite_share"] = polite / (polite + plain) if polite + plain else 0.5
+    counts = {name: len(p.findall(body)) for name, p in PRONOUNS.items()}
+    total = sum(counts.values())
+    metrics["first_person_per_1k"] = 1000 * total / chars
+    metrics["pronouns"] = {k: (v / total if total else 0.0) for k, v in counts.items()}
     return metrics
 
 
@@ -129,8 +148,19 @@ def distance(generated: dict, reference: dict) -> dict:
         scale = max(abs(r), abs(g), 1e-9)
         scalar[key] = min(1.0, abs(g - r) / scale)
     endings = _js_divergence(generated["endings"], reference["endings"])
+    gp, rp = generated["pronouns"], reference["pronouns"]
+    # undefined when either side uses no first-person pronoun at all
+    pronouns = _js_divergence(gp, rp) if sum(gp.values()) and sum(rp.values()) else None
     length = min(
         1.0, abs(generated["n_chars"] - reference["n_chars"]) / max(1, reference["n_chars"])
     )
-    overall = statistics.fmean([statistics.fmean(scalar.values()), endings])
-    return {"overall": overall, "endings_js": endings, "length": length, "scalar": scalar}
+    parts = [statistics.fmean(scalar.values()), endings]
+    if pronouns is not None:
+        parts.append(pronouns)
+    return {
+        "overall": statistics.fmean(parts),
+        "endings_js": endings,
+        "pronouns_js": pronouns,
+        "length": length,
+        "scalar": scalar,
+    }

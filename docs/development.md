@@ -18,6 +18,8 @@ learning/                  Python CLI（bw）・学習・評価
     llm.py                 LLM プロバイダー（fake／gemini／anthropic／record／replay）
     features.py            統計的な文体特徴と距離
     evaluation.py          評価タスク、ベースライン、評価
+    style.py               記事ごとの文体の特徴（統計、LLM による文体分析）
+    cluster.py             文体クラスタ（k-means）と LLM による名前付け
   tests/                   pytest
 packages/schema/           JSON Schema（Python と TypeScript の共通契約）
 tests/fixtures/            架空のテストデータとその生成スクリプト
@@ -62,6 +64,8 @@ python3 tests/fixtures/make_hatena_fixture.py > tests/fixtures/hatena-sample.txt
 | `eval_datasets`, `eval_tasks` | 評価データの版と執筆依頼 |
 | `generation_runs` | 生成結果（条件、モデル、プロンプト版、入力ハッシュ） |
 | `evaluation_runs` | 評価結果（条件ごとの要約と記事ごとの詳細） |
+| `style_features` | 記事ごとの文体の特徴（統計、LLM による文体分析と根拠の引用）。入力ハッシュで再計算を判定 |
+| `cluster_runs`, `style_clusters` | クラスタリングの実行と、クラスタの名前・説明・中心・所属記事 |
 
 スキーマを変えるときは `learning/src/bw/migrations/` に連番の SQL を追加する。既存のマイグレーションは書き換えない。
 

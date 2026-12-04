@@ -287,10 +287,28 @@ def run_baseline(
     return result
 
 
-def _closest_train_article(train: list[dict], n_chars: int) -> dict | None:
-    if not train:
-        return None
-    return min(train, key=lambda t: (abs(t["metrics"]["n_chars"] - n_chars), t["id"]))
+HUMAN_OTHER_K = 5
+
+
+def _closest_train_articles(train: list[dict], n_chars: int, k: int) -> list[dict]:
+    return sorted(train, key=lambda t: (abs(t["metrics"]["n_chars"] - n_chars), t["id"]))[:k]
+
+
+def _mean_or_none(values: list) -> float | None:
+    values = [v for v in values if v is not None]
+    return statistics.fmean(values) if values else None
+
+
+def _mean_distance(dists: list[dict]) -> dict:
+    return {
+        "overall": statistics.fmean(d["overall"] for d in dists),
+        "endings_js": statistics.fmean(d["endings_js"] for d in dists),
+        "pronouns_js": _mean_or_none([d["pronouns_js"] for d in dists]),
+        "length": statistics.fmean(d["length"] for d in dists),
+        "scalar": {
+            k: statistics.fmean(d["scalar"][k] for d in dists) for k in features.SCALAR_METRICS
+        },
+    }
 
 
 def evaluate(
@@ -298,14 +316,15 @@ def evaluate(
 ) -> dict:
     """Score every condition that has generations for the dataset.
 
-    Also scores `human_other`: the original against the author's own train article of the
-    most similar length. It shows how far apart two genuine articles by the same author
-    are, which gives the scale for reading the other conditions.
+    Also scores `human_other`: the original against the author's own train articles of the
+    most similar length (mean over HUMAN_OTHER_K articles). It shows how far apart genuine
+    articles by the same author are, which gives the scale for reading the other conditions.
     """
     dataset_id = dataset_id or latest_dataset(conn)
     train = [
         {"id": r["id"], "metrics": features.extract(json.loads(r["segments"]))}
         for r in learning_articles(conn)
+        if len(r["normalized_body"]) >= DEFAULT_MIN_CHARS
     ]
     per_task = []
     for task in _tasks(conn, dataset_id, include_flagged):
@@ -323,24 +342,18 @@ def evaluate(
         for cond, g in latest.items():
             gen = features.extract(markdown_to_segments(g["output"]))
             entry["conditions"][cond] = features.distance(gen, ref)
-        other = _closest_train_article(train, ref["n_chars"])
-        if other is not None:
-            entry["conditions"]["human_other"] = features.distance(other["metrics"], ref)
+        others = _closest_train_articles(train, ref["n_chars"], HUMAN_OTHER_K)
+        if others:
+            entry["conditions"]["human_other"] = _mean_distance(
+                [features.distance(o["metrics"], ref) for o in others]
+            )
         per_task.append(entry)
 
     summary: dict[str, dict] = {}
     conds = sorted({c for e in per_task for c in e["conditions"]})
     for cond in conds:
         rows = [e["conditions"][cond] for e in per_task if cond in e["conditions"]]
-        summary[cond] = {
-            "n": len(rows),
-            "overall": statistics.fmean(r["overall"] for r in rows),
-            "endings_js": statistics.fmean(r["endings_js"] for r in rows),
-            "length": statistics.fmean(r["length"] for r in rows),
-            "scalar": {
-                k: statistics.fmean(r["scalar"][k] for r in rows) for k in features.SCALAR_METRICS
-            },
-        }
+        summary[cond] = {"n": len(rows), **_mean_distance(rows)}
     config = {
         "feature_version": features.FEATURE_VERSION,
         "conditions": conds,

@@ -181,7 +181,9 @@ def test_generate_conditions_and_evaluate(with_profile):
     ).fetchall()
     prof_id = profile.load(with_profile)["id"]
     for row in rows:
-        assert (row["profile_version"] == prof_id) == (row["condition"] == "profile_rag")
+        assert (row["profile_version"] == prof_id) == (
+            row["condition"] in generate.PROFILE_CONDITIONS
+        )
         refs = json.loads(row["references_json"])
         assert refs and all(
             with_profile.execute(
@@ -192,7 +194,7 @@ def test_generate_conditions_and_evaluate(with_profile):
         )
         assert "cluster" in json.loads(row["checks"])
     report = evaluation.evaluate(with_profile)
-    assert set(report["summary"]) == {"plain_llm", "rag_only", "profile_rag", "human_other"}
+    assert set(report["summary"]) == {"plain_llm", "human_other", *generate.CONDITIONS}
     assert report["summary"]["profile_rag"]["leaked_terms"] is not None
     assert report["summary"]["plain_llm"]["leaked_terms"] is None
 
@@ -203,3 +205,63 @@ def test_profile_rag_needs_a_profile(clustered):
     with pytest.raises(RuntimeError, match="build-profile"):
         generate.run(clustered, provider, condition="profile_rag")
     assert generate.run(clustered, provider, condition="rag_only").done > 0
+
+
+def test_leave_one_out_tasks_never_see_their_article(with_profile):
+    provider = llm.FakeProvider()
+    loo = evaluation.make_eval_tasks(with_profile, provider, source="train-loo", min_chars=100)
+    assert loo.done > 0 and not loo.failed
+    val = evaluation.make_eval_tasks(with_profile, provider)
+    assert val.dataset_id != loo.dataset_id
+    rows = with_profile.execute(
+        "SELECT a.split FROM eval_tasks t JOIN source_articles a ON a.id = t.article_id"
+        " WHERE t.dataset_id = ?",
+        (loo.dataset_id,),
+    ).fetchall()
+    assert {r[0] for r in rows} == {"train"}
+    # the same sample every time
+    again = evaluation.make_eval_tasks(with_profile, provider, source="train-loo", min_chars=100)
+    assert again.done == 0 and again.skipped == loo.done
+
+    for cond in generate.CONDITIONS:
+        generate.run(with_profile, provider, condition=cond, dataset_id=loo.dataset_id)
+    gens = with_profile.execute(
+        "SELECT t.article_id, g.references_json FROM generation_runs g"
+        " JOIN eval_tasks t ON t.id = g.target_id WHERE t.dataset_id = ?",
+        (loo.dataset_id,),
+    ).fetchall()
+    assert gens
+    for g in gens:
+        assert g["article_id"] not in {r["id"] for r in json.loads(g["references_json"])}
+
+    report = evaluation.evaluate(with_profile, dataset_id=loo.dataset_id)
+    # human_other compares with other articles, never the article itself (distance 0)
+    run = with_profile.execute(
+        "SELECT results FROM evaluation_runs WHERE id = ?", (report["id"],)
+    ).fetchone()[0]
+    assert all(t["conditions"]["human_other"]["overall"] > 0 for t in json.loads(run))
+
+
+def test_render_drops_rules_resting_on_the_excluded_article(with_profile):
+    prof = profile.load(with_profile)
+    rule = next(r for r in prof["rules"] if r["source"] == "llm" and r["layer"] == "global")
+    target = next(e["article_id"] for e in rule["evidence"] if e["article_id"])
+    assert profile.rests_on(rule, target)
+    assert rule["text"] in profile.render(prof)
+    assert rule["text"] not in profile.render(prof, exclude_article=target)
+    assert rule["text"] in profile.render(prof, exclude_article="other")
+
+
+def test_render_modes(with_profile):
+    prof = profile.load(with_profile)
+    listed = profile.render(prof)
+    assert all(c["name"] in listed for c in prof["clusters"])
+    assert "モードを一つ選び" in listed
+    one = profile.render(prof, prof["clusters"][0]["index"])
+    assert prof["clusters"][0]["name"] in one and "モードを一つ選び" not in one
+    # mode-dependent habits (polite share etc.) are not stated globally when modes exist
+    global_part = one.split("## 今回の書き方のモード")[0]
+    assert "敬体の割合" not in global_part
+    member = prof["clusters"][0]["member_ids"][0]
+    assert generate.mode_of(prof, member) == prof["clusters"][0]["index"]
+    assert generate.mode_of(prof, "nope") is None

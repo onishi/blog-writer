@@ -80,6 +80,7 @@ def cmd_make_eval_tasks(args, conn) -> int:
         min_chars=args.min_chars,
         max_calls=args.max_calls,
         leakage_threshold=args.leakage_threshold,
+        source=args.source,
     )
     _print(result.as_dict())
     return 1 if result.failed else 0
@@ -107,16 +108,20 @@ def cmd_evaluate(args, conn) -> int:
     print(f"evaluation {report['id']}  dataset={report['dataset_id']}  tasks={report['tasks']}")
     print("distance to the original (0 = identical statistics, lower is closer)")
     print(
-        f"{'condition':<14}{'n':>4}{'overall':>10}{'endings':>10}{'pronoun':>10}"
-        f"{'polite':>10}{'length':>10}{'leaks':>8}"
+        f"{'condition':<14}{'n':>4}{'overall':>10}{'±se':>7}{'<plain':>8}{'endings':>10}"
+        f"{'pronoun':>10}{'polite':>10}{'length':>10}{'leaks':>8}"
     )
     for cond, s in report["summary"].items():
         pron = "-" if s["pronouns_js"] is None else f"{s['pronouns_js']:.3f}"
+        se = "-" if s.get("overall_se") is None else f"{s['overall_se']:.3f}"
+        win = "-" if s.get("closer_than_plain") is None else f"{s['closer_than_plain']:.0%}"
         print(
-            f"{cond:<14}{s['n']:>4}{s['overall']:>10.3f}{s['endings_js']:>10.3f}{pron:>10}"
+            f"{cond:<14}{s['n']:>4}{s['overall']:>10.3f}{se:>7}{win:>8}{s['endings_js']:>10.3f}"
+            f"{pron:>10}"
             f"{s['scalar']['polite_share']:>10.3f}{s['length']:>10.3f}"
             + ("" if s.get("leaked_terms") is None else f"{s['leaked_terms']:>8.1f}")
         )
+    print("±se: standard error of overall; <plain: share of tasks closer than plain_llm")
     print("leaks: terms from reference articles found in the output but not in the brief")
     return 0
 
@@ -324,6 +329,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="skip articles with less own text than this",
     )
     sp.add_argument("--leakage-threshold", type=float, default=evaluation.DEFAULT_LEAKAGE_THRESHOLD)
+    sp.add_argument(
+        "--source",
+        choices=evaluation.SOURCES,
+        default="validation",
+        help="train-loo: also make tasks from train articles, each left out of its own"
+        f" generation (default --limit {evaluation.DEFAULT_LOO_LIMIT})",
+    )
     sp.set_defaults(func=cmd_make_eval_tasks)
 
     sp = sub.add_parser("baseline", help="generate articles with a plain LLM")

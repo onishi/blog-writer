@@ -115,16 +115,34 @@ def _finish_job(conn: sqlite3.Connection, job_id: str, result: BatchResult) -> N
         )
 
 
-def dataset_id_for(conn: sqlite3.Connection, provider: llm.Provider) -> tuple[str, str]:
+SOURCES = ("validation", "train-loo")
+DEFAULT_LOO_LIMIT = 20
+
+
+def dataset_id_for(
+    conn: sqlite3.Connection, provider: llm.Provider, source: str = "validation"
+) -> tuple[str, str]:
     row = conn.execute(
         "SELECT split_version FROM source_articles WHERE split = 'validation' LIMIT 1"
     ).fetchone()
     if row is None:
         raise RuntimeError("no validation articles; run `bw split` first")
     split_version = row[0]
-    return stable_id(
-        "evalset", split_version, EVAL_TASK_PROMPT_VERSION, provider.model
-    ), split_version
+    parts = ["evalset", split_version, EVAL_TASK_PROMPT_VERSION, provider.model]
+    if source != "validation":  # keeps the id of existing validation datasets
+        parts.append(source)
+    return stable_id(*parts), split_version
+
+
+def loo_articles(conn: sqlite3.Connection, min_chars: int, limit: int) -> list[sqlite3.Row]:
+    """A fixed sample of train articles for leave-one-out tasks: same split, same sample.
+
+    Generation leaves each task's article out of the references and drops profile rules
+    resting only on it. The profile's statistics still include it (one article of many).
+    """
+    arts = [a for a in learning_articles(conn) if len(a["normalized_body"]) >= min_chars]
+    arts.sort(key=lambda a: stable_id("loo", a["id"]))
+    return arts[:limit]
 
 
 def make_eval_tasks(
@@ -134,14 +152,18 @@ def make_eval_tasks(
     min_chars: int = DEFAULT_MIN_CHARS,
     max_calls: int | None = None,
     leakage_threshold: float = DEFAULT_LEAKAGE_THRESHOLD,
+    source: str = "validation",
 ) -> BatchResult:
-    dataset_id, split_version = dataset_id_for(conn, provider)
+    if source not in SOURCES:
+        raise ValueError(f"source must be one of {SOURCES}")
+    dataset_id, split_version = dataset_id_for(conn, provider, source)
     with conn:
         conn.execute(
             "INSERT OR IGNORE INTO eval_datasets (id, split, split_version, prompt_version, model,"
-            " params, created_at) VALUES (?, 'validation', ?, ?, ?, ?, ?)",
+            " params, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
                 dataset_id,
+                "validation" if source == "validation" else "train_loo",
                 split_version,
                 EVAL_TASK_PROMPT_VERSION,
                 provider.model,
@@ -151,11 +173,14 @@ def make_eval_tasks(
         )
     result = BatchResult(dataset_id=dataset_id)
     job_id = _start_job(conn, "make_eval_tasks", {"dataset_id": dataset_id})
-    articles = held_out_articles(conn, "validation", purpose="make_eval_tasks")
-    result.too_short = sum(1 for a in articles if len(a["normalized_body"]) < min_chars)
-    articles = [a for a in articles if len(a["normalized_body"]) >= min_chars]
-    if limit is not None:
-        articles = articles[:limit]
+    if source == "validation":
+        articles = held_out_articles(conn, "validation", purpose="make_eval_tasks")
+        result.too_short = sum(1 for a in articles if len(a["normalized_body"]) < min_chars)
+        articles = [a for a in articles if len(a["normalized_body"]) >= min_chars]
+        if limit is not None:
+            articles = articles[:limit]
+    else:
+        articles = loo_articles(conn, min_chars, limit or DEFAULT_LOO_LIMIT)
     for art in articles:
         if conn.execute(
             "SELECT 1 FROM eval_tasks WHERE dataset_id = ? AND article_id = ?",
@@ -210,7 +235,9 @@ def make_eval_tasks(
 
 
 def latest_dataset(conn: sqlite3.Connection) -> str:
-    row = conn.execute("SELECT id FROM eval_datasets ORDER BY created_at DESC LIMIT 1").fetchone()
+    row = conn.execute(
+        "SELECT id FROM eval_datasets ORDER BY created_at DESC, id LIMIT 1"
+    ).fetchone()
     if row is None:
         raise RuntimeError("no eval dataset; run `bw make-eval-tasks` first")
     return row[0]
@@ -291,8 +318,11 @@ def run_baseline(
 HUMAN_OTHER_K = 5
 
 
-def _closest_train_articles(train: list[dict], n_chars: int, k: int) -> list[dict]:
-    return sorted(train, key=lambda t: (abs(t["metrics"]["n_chars"] - n_chars), t["id"]))[:k]
+def _closest_train_articles(
+    train: list[dict], n_chars: int, k: int, exclude: str | None = None
+) -> list[dict]:
+    pool = [t for t in train if t["id"] != exclude]
+    return sorted(pool, key=lambda t: (abs(t["metrics"]["n_chars"] - n_chars), t["id"]))[:k]
 
 
 def _mean_or_none(values: list) -> float | None:
@@ -357,7 +387,7 @@ def evaluate(
                     common,
                     control,
                 )
-        others = _closest_train_articles(train, ref["n_chars"], HUMAN_OTHER_K)
+        others = _closest_train_articles(train, ref["n_chars"], HUMAN_OTHER_K, exclude=art["id"])
         if others:
             entry["conditions"]["human_other"] = _mean_distance(
                 [features.distance(o["metrics"], ref) for o in others]
@@ -371,6 +401,21 @@ def evaluate(
         summary[cond] = {"n": len(rows), **_mean_distance(rows)}
         leak_counts = [len(r["leaked_terms"]) for r in rows if "leaked_terms" in r]
         summary[cond]["leaked_terms"] = statistics.fmean(leak_counts) if leak_counts else None
+        overall = [r["overall"] for r in rows]
+        summary[cond]["overall_se"] = (
+            statistics.stdev(overall) / len(overall) ** 0.5 if len(overall) > 1 else None
+        )
+        # paired with plain_llm on the same tasks: share of tasks where this one is closer
+        pairs = [
+            (e["conditions"][cond]["overall"], e["conditions"]["plain_llm"]["overall"])
+            for e in per_task
+            if cond in e["conditions"] and "plain_llm" in e["conditions"]
+        ]
+        summary[cond]["closer_than_plain"] = (
+            sum(1 for a, b in pairs if a < b) / len(pairs)
+            if pairs and cond != "plain_llm"
+            else None
+        )
     config = {
         "feature_version": features.FEATURE_VERSION,
         "conditions": conds,

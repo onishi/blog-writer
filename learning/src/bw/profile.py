@@ -515,30 +515,79 @@ def load(conn: sqlite3.Connection, profile_id: str | None = None) -> dict:
     }
 
 
-def render(prof: dict, cluster_index: int | None = None) -> str:
-    """The profile as prompt text: current era, global rules, and one cluster if given."""
+def rests_on(rule: dict, article_id: str) -> bool:
+    """True when the rule's only evidence comes from this article."""
+    ids = {e.get("article_id") for e in rule["evidence"]} if rule["source"] == "llm" else set()
+    return bool(ids) and ids <= {article_id, None} and article_id in ids
+
+
+RENDER_VERSION = "render-2"  # 2: mode-dependent habits move from global to the modes
+
+# Habits that differ by writing mode (cluster) more than by author: stated per mode, never
+# globally, so a wrong global number cannot override the mode the article is written in.
+MODE_KEYS = {"polite_share", "endings", "pronouns", "heading_per_1k"}
+
+
+def _mode_dependent(rule: dict) -> bool:
+    ev = rule["evidence"]
+    return (
+        rule.get("source", "stats") == "stats"
+        and isinstance(ev, dict)
+        and bool(MODE_KEYS & ev.keys())
+    )
+
+
+def _mode_lines(prof: dict, c: dict, rules: list[dict]) -> list[str]:
+    lines = [f"### {c['name']}"]
+    if c["description"]:
+        lines.append(c["description"])
+    lines += [f"- {t}" for t in c["traits"]]
+    if c["stats"].get("n"):
+        lines += [f"- {r['text']}" for r in stat_rules(c["stats"]) if _mode_dependent(r)]
+    lines += [
+        f"- {r['text']}"
+        for r in rules
+        if r["scope"] == f"cluster:{c['index']}" and r["source"] == "llm"
+    ]
+    return lines
+
+
+def render(prof: dict, cluster_index: int | None = None, exclude_article: str | None = None) -> str:
+    """The profile as prompt text: current era's global rules, then the writing mode.
+
+    With `cluster_index` the prompt names that mode. Without it, every mode is listed and the
+    writer picks the one that fits the brief and the references.
+    `exclude_article` drops LLM rules whose only evidence is that article, so an article
+    held out for evaluation does not reach the prompt through the profile.
+    """
     current = prof["current_era"]
+    rules = [r for r in prof["rules"] if not (exclude_article and rests_on(r, exclude_article))]
+    has_modes = bool(prof["clusters"])
     lines = [f"## 全体の書き方（{current} の傾向。古い時期の書き方は使わない）"]
     for scope, head in (("body", "本文"), ("structure", "構成"), ("title", "タイトル")):
         rs = [
             r
-            for r in prof["rules"]
-            if r["layer"] == "global" and r["scope"] == scope and r["era"] in (current, None)
+            for r in rules
+            if r["layer"] == "global"
+            and r["scope"] == scope
+            and r["era"] in (current, None)
+            and not (has_modes and _mode_dependent(r))
         ]
         if rs:
             lines.append(f"### {head}")
             lines += [f"- {r['text']}" for r in rs]
     c = next((c for c in prof["clusters"] if c["index"] == cluster_index), None)
     if c:
-        lines.append(f"\n## 今回の書き方のモード: {c['name']}")
-        if c["description"]:
-            lines.append(c["description"])
-        lines += [f"- {t}" for t in c["traits"]]
-        lines += [
-            f"- {r['text']}"
-            for r in prof["rules"]
-            if r["scope"] == f"cluster:{cluster_index}" and r["source"] == "llm"
-        ]
+        lines.append("\n## 今回の書き方のモード（語尾・一人称・見出しはこれに従う）")
+        lines += _mode_lines(prof, c, rules)
+    elif has_modes:
+        lines.append(
+            "\n## 書き方のモード\nこの書き手には次のモードがある。依頼と参考記事に最も合う"
+            "モードを一つ選び、語尾（です・ます／だ・である）・一人称・見出しの量はそのモードに"
+            "合わせる。モードを混ぜないこと。"
+        )
+        for m in prof["clusters"]:
+            lines += _mode_lines(prof, m, rules)
     if prof.get("era_changes"):
         lines.append("\n## 時期による変化（参考。今の書き方を優先）")
         lines += [f"- {t}" for t in prof["era_changes"]]

@@ -28,7 +28,8 @@ from .evaluation import BatchResult, _finish_job, _start_job, _tasks, brief_prom
 from .ids import now, ulid
 
 GENERATE_PROMPT_VERSION = "generate-1"
-CONDITIONS = ("rag_only", "profile_rag")
+CONDITIONS = ("rag_only", "profile_rag", "profile_rag_mode")
+PROFILE_CONDITIONS = ("profile_rag", "profile_rag_mode")
 DEFAULT_BUDGET = 6000  # characters of reference excerpts
 EXCERPT_CHARS = 1500
 ASPECTS = {
@@ -97,6 +98,14 @@ def choose_cluster(prof: dict | None, related_ids: list[str]) -> int | None:
     return next(member_of[i] for i in related_ids if counts.get(member_of.get(i)) == best)
 
 
+def mode_of(prof: dict | None, article_id: str) -> int | None:
+    """The cluster an article belongs to, or None (not clustered, e.g. too short)."""
+    for c in (prof or {}).get("clusters", []):
+        if article_id in c.get("member_ids", []):
+            return c["index"]
+    return None
+
+
 def select_references(
     conn: sqlite3.Connection,
     index: search.Index,
@@ -149,12 +158,16 @@ def select_references(
 
 
 def build_prompt(
-    brief: dict, refs: list[Reference], prof: dict | None, cluster_idx: int | None
+    brief: dict,
+    refs: list[Reference],
+    prof: dict | None,
+    cluster_idx: int | None,
+    exclude_article: str | None = None,
 ) -> tuple[str, str]:
     system = SYSTEM_BASE + (SYSTEM_REFS if refs else "") + (SYSTEM_PROFILE if prof else "")
     parts = []
     if prof:
-        parts.append(f"<profile>\n{profile.render(prof, cluster_idx)}\n</profile>")
+        parts.append(f"<profile>\n{profile.render(prof, cluster_idx, exclude_article)}\n</profile>")
     for n, ref in enumerate(refs, 1):
         how = (
             "（特に " + "、".join(ASPECTS[a] for a in ref.aspects) + " を参考にする）"
@@ -190,10 +203,10 @@ def run(
         # both conditions pick references with the profile's clusters, so they share them
         prof_full = profile.load(conn, profile_id)
     except RuntimeError:
-        if condition == "profile_rag":
+        if condition in PROFILE_CONDITIONS:
             raise
         prof_full = None
-    prof = prof_full if condition == "profile_rag" else None
+    prof = prof_full if condition in PROFILE_CONDITIONS else None
     index = search.build_index(conn, min_chars=style.DEFAULT_MIN_CHARS)
     result = BatchResult(dataset_id=dataset_id)
     job_id = _start_job(
@@ -208,11 +221,19 @@ def run(
     for task in _tasks(conn, dataset_id, include_flagged):
         brief = json.loads(task["brief"])
         query = " ".join([brief["theme"], *brief["key_points"]])
-        refs, cluster_idx = select_references(conn, index, query, prof_full, budget)
-        system, user = build_prompt(brief, refs, prof, cluster_idx)
+        # a task made from a train article (leave-one-out) must not see that article
+        own = {task["article_id"]}
+        refs, cluster_idx = select_references(conn, index, query, prof_full, budget, exclude=own)
+        # profile_rag: the writer picks the mode from the list. profile_rag_mode: the mode is
+        # given, as a user would choose it; for eval tasks, the original article's cluster.
+        mode = mode_of(prof_full, task["article_id"]) if condition == "profile_rag_mode" else None
+        system, user = build_prompt(brief, refs, prof, mode, task["article_id"])
+        version = GENERATE_PROMPT_VERSION
+        if prof:
+            version += "+" + profile.RENDER_VERSION
         req = llm.LLMRequest(
             purpose="styled_generate",
-            prompt_version=GENERATE_PROMPT_VERSION,
+            prompt_version=version,
             system=system,
             user=user,
             max_tokens=16000,
@@ -231,7 +252,7 @@ def run(
         try:
             result.calls += 1
             call_id, resp = llm.call(conn, provider, req)
-            checks = {"cluster": cluster_idx}
+            checks = {"cluster": cluster_idx, "mode": mode}
             with conn:
                 conn.execute(
                     "INSERT INTO generation_runs (id, target_type, target_id, condition, model,"
@@ -243,7 +264,7 @@ def run(
                         task["id"],
                         condition,
                         resp.model,
-                        GENERATE_PROMPT_VERSION,
+                        version,
                         prof["id"] if prof else None,
                         json.dumps([r.meta() for r in refs], ensure_ascii=False),
                         input_hash,

@@ -265,3 +265,56 @@ def test_render_modes(with_profile):
     member = prof["clusters"][0]["member_ids"][0]
     assert generate.mode_of(prof, member) == prof["clusters"][0]["index"]
     assert generate.mode_of(prof, "nope") is None
+
+
+def test_judge_blind_rounds_and_report(with_profile):
+    from bw import judge
+
+    provider = llm.FakeProvider()
+    evaluation.make_eval_tasks(with_profile, provider)
+    evaluation.run_baseline(with_profile, provider)
+    for cond in generate.CONDITIONS:
+        generate.run(with_profile, provider, condition=cond)
+    seen = []
+
+    class Spy(llm.FakeProvider):
+        def complete(self, req):
+            seen.append(req.system + req.user)
+            return super().complete(req)
+
+    r = judge.run(with_profile, Spy(), rounds=2)
+    assert r.done > 0 and not r.failed and r.done % 2 == 0
+    assert judge.run(with_profile, provider, rounds=2).done == 0  # resumes, nothing left
+    # condition names never reach the judge
+    assert seen and not any(c in t for t in seen for c in ("plain_llm", "rag_only", "profile"))
+    rep = judge.report(with_profile)
+    assert set(rep["summary"]) == {"plain_llm", *generate.CONDITIONS}
+    assert all(1 <= s["rank"] <= 4 for s in rep["summary"].values())
+    assert sum(s["first"] for s in rep["summary"].values()) == pytest.approx(1.0)
+    assert rep["id"].startswith("eval")
+
+
+def test_judge_orders_differ_between_rounds():
+    from bw import judge
+
+    conds = ["a", "b", "c", "d"]
+    first = judge.order_for("task_x", 0, conds)
+    assert sorted(first) == conds
+    assert judge.order_for("task_x", 1, conds) == list(reversed(first))
+    assert judge.order_for("task_x", 0, conds) == first
+
+
+def test_judge_rejects_answers_with_wrong_labels():
+    from bw import judge
+
+    cands = [{"label": "A", "condition": "x"}, {"label": "B", "condition": "y"}]
+    good = {
+        "candidates": [
+            {"label": lbl, **dict.fromkeys(judge.CRITERIA, 3), "fabricated": [], "reason": ""}
+            for lbl in "AB"
+        ],
+        "ranking": ["B", "A"],
+    }
+    assert judge._map_labels(good, cands)["ranking"] == ["y", "x"]
+    with pytest.raises(ValueError):
+        judge._map_labels({**good, "ranking": ["A"]}, cands)

@@ -12,7 +12,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import cluster, db, evaluation, generate, importer, llm, profile, search, split, style
+from . import cluster, db, evaluation, generate, importer, judge, llm, profile, search, split, style
 
 
 def _repo_root() -> Path:
@@ -240,6 +240,46 @@ def cmd_generate(args, conn) -> int:
     return 1 if result.failed else 0
 
 
+def _print_judge(rep: dict) -> None:
+    print(
+        f"llm judge  dataset={rep['dataset_id']}  tasks={rep['tasks']}"
+        f"  judgments={rep['judgments']}  model={','.join(rep['models'])}"
+    )
+    print("scores 1-5 (higher = more like the author); rank 1 = most like the author")
+    print(
+        f"{'condition':<18}{'n':>4}{'overall':>9}{'endings':>9}{'phrasing':>9}"
+        f"{'structure':>10}{'tone':>7}{'rank':>7}{'1st':>6}{'fabric.':>9}"
+    )
+    for c, s in rep["summary"].items():
+        print(
+            f"{c:<18}{s['n']:>4}{s['overall']:>9.2f}{s['endings']:>9.2f}{s['phrasing']:>9.2f}"
+            f"{s['structure']:>10.2f}{s['tone']:>7.2f}{s['rank']:>7.2f}{s['first']:>6.0%}"
+            f"{s['fabricated']:>9.2f}"
+        )
+    print("\npreferred in the ranking (share of judgments):")
+    for pair, share in rep["pairs"].items():
+        print(f"  {pair}: {share:.0%}")
+    if rep["first_place_agreement"] is not None:
+        print(f"rounds agreeing on first place: {rep['first_place_agreement']:.0%}")
+
+
+def cmd_judge(args, conn) -> int:
+    if not args.report_only:
+        result = judge.run(
+            conn,
+            _provider(args),
+            dataset_id=args.dataset,
+            conditions=args.conditions.split(",") if args.conditions else None,
+            rounds=args.rounds,
+            max_calls=args.max_calls,
+            include_flagged=args.include_flagged,
+        )
+        print(json.dumps(result.as_dict(), ensure_ascii=False))
+    rep = judge.report(conn, args.dataset)
+    _print(rep) if args.json else _print_judge(rep)
+    return 0
+
+
 def cmd_status(args, conn) -> int:
     q = lambda sql, *p: conn.execute(sql, p).fetchall()  # noqa: E731
     status = {
@@ -402,6 +442,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sp.add_argument("--include-flagged", action="store_true")
     sp.set_defaults(func=cmd_generate)
+
+    sp = sub.add_parser("judge", help="LLM compares conditions blind, with a fixed rubric")
+    llm_opts(sp)
+    sp.add_argument("--dataset")
+    sp.add_argument("--conditions", help="comma-separated (default: all with generations)")
+    sp.add_argument("--rounds", type=int, default=judge.DEFAULT_ROUNDS, help="orders per task")
+    sp.add_argument("--include-flagged", action="store_true")
+    sp.add_argument("--report-only", action="store_true", help="summarize stored judgments")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(func=cmd_judge)
 
     sp = sub.add_parser("status", help="show what the database holds")
     sp.set_defaults(func=cmd_status)

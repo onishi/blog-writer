@@ -178,6 +178,20 @@ class FakeProvider:
             ensure_ascii=False,
         )
 
+    def _judge(self, req: LLMRequest) -> str:
+        labels = req.metadata.get("labels", [])
+        cands = [
+            {
+                "label": lbl,
+                **{k: 1 + (i + len(k)) % 5 for k in ("endings", "phrasing", "structure", "tone")},
+                "overall": 5 - i % 5,
+                "fabricated": ["架空の事実"] if i == 0 else [],
+                "reason": "架空の根拠。",
+            }
+            for i, lbl in enumerate(labels)
+        ]
+        return json.dumps({"candidates": cands, "ranking": list(labels)}, ensure_ascii=False)
+
     def _styled_generate(self, req: LLMRequest) -> str:
         text = self._baseline_generate(req)
         if req.metadata.get("profile"):

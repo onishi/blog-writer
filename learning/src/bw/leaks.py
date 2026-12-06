@@ -15,6 +15,36 @@ from collections import Counter
 _TERM = re.compile(r"[ァ-ヴー]{3,}|[A-Za-z][A-Za-z0-9.+#-]{2,}|[一-鿿]{2,}(?:さん|氏|くん|ちゃん)")
 
 
+# facts to hide in reference excerpts: URLs, Hatena ids, names with honorifics, place names,
+# katakana and Latin words, numbers. Terms the brief contains or the author uses often stay.
+_FACT = re.compile(
+    "|".join(
+        [
+            r"https?://[^\s)>\]]+",
+            r"id:[A-Za-z0-9_-]+",
+            r"[一-鿿ァ-ヴA-Za-z]{1,8}(?:さん|氏|くん|ちゃん|先生)",
+            r"(?:北海道|東京都|[一-鿿]{2,3}[府県])?(?:[一-鿿]{1,3}[市郡区町村])+(?![一-鿿])",
+            r"北海道|東京都|[一-鿿]{2,3}[府県]",
+            r"[ァ-ヴー]{3,}",
+            r"[A-Za-z][A-Za-z0-9.+#-]{2,}",
+            r"[0-9０-９][0-9０-９,.]*",
+        ]
+    )
+)
+MASK = "〇〇"
+
+
+def mask_facts(text: str, brief: dict, common: set[str]) -> str:
+    """Replace likely facts with 〇〇, so a reference lends its style but not its events."""
+    brief_text = json.dumps(brief, ensure_ascii=False).lower()
+
+    def sub(m: re.Match) -> str:
+        t = m.group(0)
+        return t if t.lower() in common or t.lower() in brief_text else MASK
+
+    return re.sub(f"(?:{MASK})+", MASK, _FACT.sub(sub, text))
+
+
 def terms(text: str) -> set[str]:
     return {t.lower() for t in _TERM.findall(text)}
 

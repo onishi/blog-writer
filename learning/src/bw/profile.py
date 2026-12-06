@@ -521,7 +521,10 @@ def rests_on(rule: dict, article_id: str) -> bool:
     return bool(ids) and ids <= {article_id, None} and article_id in ids
 
 
-RENDER_VERSION = "render-2"  # 2: mode-dependent habits move from global to the modes
+# 2: mode-dependent habits move from global to the modes
+# 3: the generation prompt's profile notes say habits that need specifics (people, links to
+#    past articles, series numbers, hashtags) are used only when the brief has them
+RENDER_VERSION = "render-3"
 
 # Habits that differ by writing mode (cluster) more than by author: stated per mode, never
 # globally, so a wrong global number cannot override the mode the article is written in.

@@ -167,6 +167,43 @@ def test_leak_check_flags_reference_terms():
     assert leaks.leak_check("関係ない文", brief, [ref], set()) == []
 
 
+def test_mask_facts_hides_names_places_numbers():
+    text = "id:chris4403 と田中さんで京都府南丹市園部町へ。2019年にモンブランとビールを買った。"
+    brief = {"theme": "田んぼ", "key_points": ["ビールがうまい"]}
+    out = leaks.mask_facts(text, brief, {"モンブラン"})
+    assert "chris4403" not in out and "田中" not in out and "南丹" not in out and "2019" not in out
+    assert "モンブラン" in out  # the author's common word
+    assert "ビール" in out  # in the brief
+    assert "〇〇〇〇" not in out  # adjacent masks collapse
+    assert out.startswith("〇〇 と〇〇で〇〇へ。〇〇年に")
+
+
+def test_same_series_titles():
+    assert generate.same_series(
+        "生命賛歌！田んぼの学校収穫編に参加してきました", "田んぼの学校で田植え体験してきました"
+    )
+    assert generate.same_series("YAPC::Asia 2015 で話しました", "YAPC::Kyoto に行った")
+    assert not generate.same_series("猫を飼いました", "犬を飼いました")
+    assert not generate.same_series("北海道に行った", "北海道で食べた")  # 3-char overlap only
+    assert not generate.same_series("行ってきました", "書いてきました")  # hiragana only
+
+
+def test_references_hold_one_per_series(with_profile):
+    prof = profile.load(with_profile)
+    index = search.build_index(with_profile)
+    refs, _ = generate.select_references(
+        with_profile, index, index.articles[0]["title"], prof, budget=100_000
+    )
+    titles = [r.article["title"] for r in refs]
+    for i, a in enumerate(titles):
+        assert not any(generate.same_series(a, b) for b in titles[i + 1 :])
+    brief = {"theme": "t", "purpose": "p", "audience": "a", "key_points": ["k"], "target_length": 1}
+    system, user = generate.build_prompt(brief, refs[:1], None, None, common=set())
+    body = refs[0].article["normalized_body"]
+    assert "〇〇 は固有名詞や数字を伏せた箇所" in system
+    assert leaks.mask_facts(generate.excerpt(body), brief, set()) in user
+
+
 def test_generate_conditions_and_evaluate(with_profile):
     provider = llm.FakeProvider()
     evaluation.make_eval_tasks(with_profile, provider)

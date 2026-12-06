@@ -11,27 +11,34 @@ References are chosen by priority within a character budget:
   recent    the newest article, for how the author writes now
   pinned    articles the caller names, with the aspects to borrow (vocabulary, structure, ...)
 
-References lend style only. The prompt says so, and `leaks.leak_check` (run by `bw evaluate`)
-flags names and terms that appear in a reference and in the output but not in the brief.
+References lend style only. Against carrying their facts over (generate-2):
+  - at most one reference per series (titles sharing a 4-character run with 2+ characters
+    that are not hiragana, e.g. "田んぼの学校"): same-series articles share places, people
+    and events with the new one;
+  - excerpts mask names, places, numbers and rare words as 〇〇 (`leaks.mask_facts`).
+The prompt says so too, and `leaks.leak_check` (run by `bw evaluate`) flags names and terms that
+appear in a reference and in the output but not in the brief.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from collections import Counter
 from dataclasses import dataclass, field
 
-from . import llm, profile, search, style
+from . import leaks, llm, profile, search, style
 from .corpus import learning_articles
 from .evaluation import BatchResult, _finish_job, _start_job, _tasks, brief_prompt, latest_dataset
 from .ids import now, ulid
 
-GENERATE_PROMPT_VERSION = "generate-1"
+GENERATE_PROMPT_VERSION = "generate-2"
 CONDITIONS = ("rag_only", "profile_rag", "profile_rag_mode")
 PROFILE_CONDITIONS = ("profile_rag", "profile_rag_mode")
 DEFAULT_BUDGET = 6000  # characters of reference excerpts
 EXCERPT_CHARS = 1500
+MASK_KEEP_MIN_ARTICLES = 6  # words in this many articles are habits, left unmasked
 ASPECTS = {
     "vocabulary": "語彙・言い回し",
     "structure": "構成・見出しの立て方",
@@ -44,7 +51,8 @@ SYSTEM_BASE = """\
 Markdown で書いてください。記事本文だけを出力すること。
 
 事実について:
-- 書いてよい事実・体験・数字・固有名詞は「依頼」にあるものだけ。足りなければ一般論にとどめる。
+- 書いてよい事実・体験・エピソード・数字・固有名詞は「依頼」にあるものだけ。
+  足りなければ一般論や感想にとどめる。過去の出来事や人間関係を作らないこと。
 """
 
 SYSTEM_REFS = """
@@ -53,6 +61,7 @@ SYSTEM_REFS = """
 - 参考にするのは書き方（語り口、語尾、言い回し、文の長さ、段落・見出しの立て方、導入と締め方）だけ。
 - 参考記事の出来事・人名・地名・製品名・数字・意見を新しい記事に持ち込まないこと。
 - 参考記事の文をそのまま写さないこと。
+- 〇〇 は固有名詞や数字を伏せた箇所です。中身を推測して書かないこと。
 """
 
 SYSTEM_PROFILE = """
@@ -86,6 +95,22 @@ def excerpt(body: str, limit: int = EXCERPT_CHARS) -> str:
     return body[:head] + "\n（中略）\n" + body[-(limit - head) :]
 
 
+_NOT_SERIES = re.compile(r"[\s\u3000-\u303f\uff01-\uff0f\uff1a-\uff20!-/:-@\[-`{-~・]")
+
+
+def title_grams(title: str) -> set[str]:
+    """4-character runs of a title without punctuation, with 2+ characters not hiragana."""
+    return {
+        g
+        for g in (title[i : i + 4] for i in range(len(title) - 3))
+        if not _NOT_SERIES.search(g) and len(re.sub(r"[ぁ-ゖー]", "", g)) >= 2
+    }
+
+
+def same_series(a: str, b: str) -> bool:
+    return bool(title_grams(a) & title_grams(b))
+
+
 def choose_cluster(prof: dict | None, related_ids: list[str]) -> int | None:
     """The cluster most common among the related articles; ties go to the higher-ranked one."""
     if not prof or not prof["clusters"]:
@@ -117,8 +142,9 @@ def select_references(
 ) -> tuple[list[Reference], int | None]:
     """References in priority order, cut to the budget. Returns them and the chosen cluster."""
     by_id = {a["id"]: a for a in index.articles}
-    hits = index.search(query, k=5, exclude=exclude)
-    cluster_idx = choose_cluster(prof, [h.article["id"] for h in hits])
+    # 10 hits: spares for those dropped as the same series
+    hits = index.search(query, k=10, exclude=exclude)
+    cluster_idx = choose_cluster(prof, [h.article["id"] for h in hits[:5]])
 
     candidates: list[Reference] = []
     for art_id, aspects in pinned or []:
@@ -128,7 +154,11 @@ def select_references(
         if art is None:
             raise ValueError(f"article {art_id} is not a train article; only those can be pinned")
         candidates.append(Reference(art, "pinned", aspects=aspects))
-    candidates += [Reference(h.article, "related", h.score) for h in hits[:2]]
+    related = []
+    for h in hits:
+        if not any(same_series(h.article["title"], r.article["title"]) for r in related):
+            related.append(Reference(h.article, "related", h.score))
+    candidates += related[:2]
     if cluster_idx is not None:
         c = next(c for c in prof["clusters"] if c["index"] == cluster_idx)
         for rid in c["representative_ids"]:
@@ -142,11 +172,15 @@ def select_references(
     )
     if newest is not None:
         candidates.append(Reference(newest, "recent"))
-    candidates += [Reference(h.article, "related", h.score) for h in hits[2:3]]
+    candidates += related[2:3]
 
     chosen, seen, used = [], set(), 0
     for ref in candidates:
         if ref.article["id"] in seen:
+            continue
+        if ref.role != "pinned" and any(
+            same_series(ref.article["title"], c.article["title"]) for c in chosen
+        ):
             continue
         cost = min(EXCERPT_CHARS, len(ref.article["normalized_body"]))
         if used + cost > budget and ref.role != "pinned":
@@ -163,7 +197,9 @@ def build_prompt(
     prof: dict | None,
     cluster_idx: int | None,
     exclude_article: str | None = None,
+    common: set[str] | None = None,
 ) -> tuple[str, str]:
+    """`common`: terms the author uses often, left unmasked. None: excerpts are not masked."""
     system = SYSTEM_BASE + (SYSTEM_REFS if refs else "") + (SYSTEM_PROFILE if prof else "")
     parts = []
     if prof:
@@ -174,10 +210,11 @@ def build_prompt(
             if ref.aspects
             else ""
         )
-        parts.append(
-            f'<reference id="R{n}" title="{ref.article["title"]}">{how}\n'
-            f"{excerpt(ref.article['normalized_body'])}\n</reference>"
-        )
+        title, body = ref.article["title"], excerpt(ref.article["normalized_body"])
+        if common is not None:
+            title = leaks.mask_facts(title, brief, common)
+            body = leaks.mask_facts(body, brief, common)
+        parts.append(f'<reference id="R{n}" title="{title}">{how}\n{body}\n</reference>')
     parts.append("<brief>\n" + brief_prompt(brief) + "</brief>")
     parts.append("上の依頼（<brief>）について、この書き手として記事を書いてください。")
     return system, "\n\n".join(parts)
@@ -208,6 +245,8 @@ def run(
         prof_full = None
     prof = prof_full if condition in PROFILE_CONDITIONS else None
     index = search.build_index(conn, min_chars=style.DEFAULT_MIN_CHARS)
+    # a series makes its names "common" in 3-4 articles: mask all but the author's habits
+    common = leaks.common_terms(list(learning_articles(conn)), min_articles=MASK_KEEP_MIN_ARTICLES)
     result = BatchResult(dataset_id=dataset_id)
     job_id = _start_job(
         conn,
@@ -227,7 +266,7 @@ def run(
         # profile_rag: the writer picks the mode from the list. profile_rag_mode: the mode is
         # given, as a user would choose it; for eval tasks, the original article's cluster.
         mode = mode_of(prof_full, task["article_id"]) if condition == "profile_rag_mode" else None
-        system, user = build_prompt(brief, refs, prof, mode, task["article_id"])
+        system, user = build_prompt(brief, refs, prof, mode, task["article_id"], common)
         version = GENERATE_PROMPT_VERSION
         if prof:
             version += "+" + profile.RENDER_VERSION

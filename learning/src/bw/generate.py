@@ -462,3 +462,83 @@ def run(
             result.failed.append({"item": task["id"], "error": repr(exc)})
     _finish_job(conn, job_id, result)
     return result
+
+
+# -- tracing a generation back to its sources ----------------------------------------
+
+
+def trace(conn: sqlite3.Connection, generation_id: str) -> dict:
+    """What a generation was made from: brief, profile and its evidence, references, judgments."""
+    g = conn.execute("SELECT * FROM generation_runs WHERE id = ?", (generation_id,)).fetchone()
+    if g is None:
+        raise ValueError(f"no generation {generation_id}")
+    checks = json.loads(g["checks"] or "{}")
+    title = lambda art_id: conn.execute(  # noqa: E731
+        "SELECT title FROM source_articles WHERE id = ?", (art_id,)
+    ).fetchone()
+    out: dict = {
+        "id": g["id"],
+        "condition": g["condition"],
+        "model": g["model"],
+        "prompt_version": g["prompt_version"],
+        "created_at": g["created_at"],
+        "target": {"type": g["target_type"], "id": g["target_id"]},
+        "mode": checks.get("mode"),
+        "references": json.loads(g["references_json"] or "[]"),
+        "output": g["output"],
+    }
+    if g["target_type"] == "eval_task":
+        task = conn.execute("SELECT * FROM eval_tasks WHERE id = ?", (g["target_id"],)).fetchone()
+        out["brief"] = json.loads(task["brief"])
+        t = title(task["article_id"])
+        out["original"] = {"id": task["article_id"], "title": t["title"] if t else None}
+    else:
+        out["brief"] = checks.get("brief")
+    if g["profile_version"]:
+        prof = profile.load(conn, g["profile_version"])
+        scopes = {f"cluster:{checks['mode']}"} if checks.get("mode") is not None else None
+        rules = []
+        for r in prof["rules"]:
+            if r["layer"] == "cluster" and scopes is not None and r["scope"] not in scopes:
+                continue
+            ev = r["evidence"] if isinstance(r["evidence"], list) else []  # stats: the numbers
+            ids = sorted({e["article_id"] for e in ev if e.get("article_id")})
+            rules.append(
+                {
+                    "layer": r["layer"],
+                    "scope": r["scope"],
+                    "source": r["source"],
+                    "text": r["text"],
+                    "evidence": [
+                        {"id": i, "title": (title(i) or {"title": None})["title"]} for i in ids
+                    ],
+                }
+            )
+        out["profile"] = {
+            "id": prof["id"],
+            "version": prof["version"],
+            "status": prof["status"],
+            "rules": rules,
+        }
+    out["judgments"] = []
+    for j in conn.execute(
+        "SELECT rubric_version, model, round, candidates, output FROM judgments"
+        " WHERE task_id = ? ORDER BY created_at",
+        (g["target_id"],),
+    ):
+        cands = json.loads(j["candidates"])
+        mine = next((c for c in cands if c["generation_id"] == generation_id), None)
+        if mine is None:
+            continue
+        o = json.loads(j["output"])
+        out["judgments"].append(
+            {
+                "rubric_version": j["rubric_version"],
+                "model": j["model"],
+                "round": j["round"],
+                "rank": o["ranking"].index(mine["condition"]) + 1,
+                "of": len(o["ranking"]),
+                **o["scores"].get(mine["condition"], {}),
+            }
+        )
+    return out

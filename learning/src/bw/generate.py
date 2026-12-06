@@ -444,6 +444,7 @@ def run(
     budget: int = DEFAULT_BUDGET,
     max_calls: int | None = None,
     include_flagged: bool = False,
+    allow_test: bool = False,
 ) -> BatchResult:
     if condition not in CONDITIONS:
         raise ValueError(f"condition must be one of {CONDITIONS}")
@@ -468,7 +469,7 @@ def run(
             "profile_id": prof_full["id"] if prof_full else None,
         },
     )
-    for task in _tasks(conn, dataset_id, include_flagged):
+    for task in _tasks(conn, dataset_id, include_flagged, allow_test):
         brief = json.loads(task["brief"])
         query = " ".join([brief["theme"], *brief["key_points"]])
         # a task made from a train article (leave-one-out) must not see that article

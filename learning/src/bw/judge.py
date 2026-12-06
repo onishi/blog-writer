@@ -21,9 +21,12 @@ from dataclasses import dataclass, field
 from . import llm
 from .evaluation import (
     _finish_job,
+    _profile_eras,
     _start_job,
     _tasks,
+    active_profile,
     brief_prompt,
+    era_of,
     latest_dataset,
     latest_generations,
 )
@@ -131,11 +134,12 @@ def run(
     rounds: int = DEFAULT_ROUNDS,
     max_calls: int | None = None,
     include_flagged: bool = False,
+    allow_test: bool = False,
 ) -> JudgeResult:
     dataset_id = dataset_id or latest_dataset(conn)
     result = JudgeResult(dataset_id=dataset_id)
     job_id = _start_job(conn, "judge", {"dataset_id": dataset_id, "rounds": rounds})
-    for task in _tasks(conn, dataset_id, include_flagged):
+    for task in _tasks(conn, dataset_id, include_flagged, allow_test):
         gens = latest_generations(conn, task["id"])
         conds = conditions or sorted(gens)
         if len(conds) < 2 or any(c not in gens for c in conds):
@@ -292,6 +296,27 @@ def report(
     tasks = {}
     for (task_id, _), o in latest.items():
         tasks.setdefault(task_id, []).append(o)
+    era_names = _profile_eras(conn)
+    era_of_task = {
+        r["id"]: era_of(era_names, r["published_at"])
+        for r in conn.execute(
+            "SELECT t.id, a.published_at FROM eval_tasks t"
+            " JOIN source_articles a ON a.id = t.article_id WHERE t.dataset_id = ?",
+            (dataset_id,),
+        )
+    }
+    by_era: dict[str, dict] = {}
+    for era in sorted({era_of_task.get(t, "unknown") for t in tasks}):
+        eo = [o for t, os in tasks.items() if era_of_task.get(t, "unknown") == era for o in os]
+        by_era[era] = {
+            "tasks": sum(1 for t in tasks if era_of_task.get(t, "unknown") == era),
+            "first": {c: sum(1 for o in eo if o["ranking"][:1] == [c]) / len(eo) for c in conds},
+            "rank": {
+                c: statistics.fmean(o["ranking"].index(c) + 1 for o in eo if c in o["ranking"])
+                for c in conds
+                if any(c in o["ranking"] for o in eo)
+            },
+        }
     # rounds that agree on the first place: how stable the judge is across orders
     agree = [len({o["ranking"][0] for o in os}) == 1 for os in tasks.values() if len(os) > 1]
     out = {
@@ -302,6 +327,7 @@ def report(
         "summary": summary,
         "pairs": pairs,
         "first_place_agreement": statistics.fmean(agree) if agree else None,
+        "by_era": by_era,
     }
     if store and outs:
         run_id = ulid("eval")
@@ -316,6 +342,7 @@ def report(
                         {
                             "kind": "llm_judge" if rubric_version == RUBRIC_VERSION else "human",
                             "rubric_version": rubric_version,
+                            "profile_id": active_profile(conn),
                         }
                     ),
                     json.dumps({k: v for k, v in out.items() if k != "dataset_id"}),

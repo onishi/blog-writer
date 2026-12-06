@@ -419,3 +419,69 @@ def test_blind_export_and_import(with_profile, tmp_path):
         )
         == 0
     )
+
+
+def test_write_from_own_brief(with_profile, tmp_path, capsys):
+    from bw import cli
+
+    provider = llm.FakeProvider()
+    prof = profile.load(with_profile)
+    brief = generate.make_brief("ぬか漬け", ["始めたきっかけ", "", "続けるコツ"])
+    assert brief["key_points"] == ["始めたきっかけ", "続けるコツ"]
+    assert brief["purpose"] == "（指定なし）"
+
+    w = generate.write(with_profile, provider, brief)
+    assert w.text and not w.cached and w.references
+    again = generate.write(with_profile, provider, brief)
+    assert again.cached and again.generation_id == w.generation_id
+    anew = generate.write(with_profile, provider, brief, again=True)
+    assert not anew.cached and anew.generation_id != w.generation_id
+    row = with_profile.execute(
+        "SELECT condition, target_type, checks FROM generation_runs WHERE id = ?",
+        (w.generation_id,),
+    ).fetchone()
+    assert (row["condition"], row["target_type"]) == ("profile_rag", "brief")
+    assert json.loads(row["checks"])["brief"] == brief
+
+    mode = prof["clusters"][0]["index"]
+    pin = search.build_index(with_profile).articles[-1]["id"]
+    m = generate.write(with_profile, provider, brief, mode=mode, pinned=[(pin, ["mood"])])
+    assert m.references[0].role == "pinned" and m.references[0].aspects == ["mood"]
+    assert (
+        with_profile.execute(
+            "SELECT condition FROM generation_runs WHERE id = ?", (m.generation_id,)
+        ).fetchone()[0]
+        == "profile_rag_mode"
+    )
+    plain = generate.write(with_profile, provider, brief, use_profile=False)
+    assert (
+        with_profile.execute(
+            "SELECT condition FROM generation_runs WHERE id = ?", (plain.generation_id,)
+        ).fetchone()[0]
+        == "rag_only"
+    )
+
+    with pytest.raises(ValueError, match="aspects"):
+        generate.write(with_profile, provider, brief, pinned=[(pin, ["colour"])])
+    with pytest.raises(ValueError, match="mode"):
+        generate.write(with_profile, provider, brief, mode=99)
+    with pytest.raises(ValueError, match="theme"):
+        generate.make_brief(" ", [])
+
+    out = tmp_path / "a.md"
+    args = cli.build_parser().parse_args(
+        [
+            "write",
+            "--theme",
+            "ぬか漬け",
+            "--point",
+            "きっかけ",
+            "--pin",
+            f"{pin}:structure",
+            "--out",
+            str(out),
+        ]
+    )
+    assert cli.cmd_write(args, with_profile) == 0
+    assert out.read_text(encoding="utf-8").strip()
+    assert "references: pinned:" in capsys.readouterr().err

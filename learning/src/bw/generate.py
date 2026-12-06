@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from . import leaks, llm, profile, search, style
 from .corpus import learning_articles
 from .evaluation import BatchResult, _finish_job, _start_job, _tasks, brief_prompt, latest_dataset
-from .ids import now, ulid
+from .ids import now, stable_id, ulid
 
 GENERATE_PROMPT_VERSION = "generate-2"
 CONDITIONS = ("rag_only", "profile_rag", "profile_rag_mode")
@@ -220,6 +220,153 @@ def build_prompt(
     return system, "\n\n".join(parts)
 
 
+def _request(
+    brief: dict,
+    refs: list[Reference],
+    prof: dict | None,
+    mode: int | None,
+    exclude_article: str | None,
+    common: set[str],
+) -> tuple[llm.LLMRequest, str]:
+    system, user = build_prompt(brief, refs, prof, mode, exclude_article, common)
+    version = GENERATE_PROMPT_VERSION
+    if prof:
+        version += "+" + profile.RENDER_VERSION
+    req = llm.LLMRequest(
+        purpose="styled_generate",
+        prompt_version=version,
+        system=system,
+        user=user,
+        max_tokens=16000,
+        metadata={**brief, "profile": prof is not None, "references": len(refs)},
+    )
+    return req, version
+
+
+def _store(conn, target, call, prof, refs, checks) -> str:
+    target_type, target_id, condition = target
+    call_id, resp, version, input_hash = call
+    gen_id = ulid("gen")
+    with conn:
+        conn.execute(
+            "INSERT INTO generation_runs (id, target_type, target_id, condition, model,"
+            " prompt_version, profile_version, references_json, input_hash, output,"
+            " llm_call_id, checks, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                gen_id,
+                target_type,
+                target_id,
+                condition,
+                resp.model,
+                version,
+                prof["id"] if prof else None,
+                json.dumps([r.meta() for r in refs], ensure_ascii=False),
+                input_hash,
+                resp.text,
+                call_id,
+                json.dumps(checks, ensure_ascii=False),
+                now(),
+            ),
+        )
+    return gen_id
+
+
+def _common(conn: sqlite3.Connection) -> set[str]:
+    # a series makes its names "common" in 3-4 articles: mask all but the author's habits
+    return leaks.common_terms(list(learning_articles(conn)), min_articles=MASK_KEEP_MIN_ARTICLES)
+
+
+# -- one article from the author's own brief -------------------------------------
+
+
+@dataclass
+class Written:
+    generation_id: str
+    text: str
+    references: list[Reference]
+    mode: int | None
+    cached: bool
+
+
+def make_brief(
+    theme: str,
+    key_points: list[str],
+    purpose: str = "",
+    audience: str = "",
+    target_length: int = 1500,
+) -> dict:
+    if not theme.strip():
+        raise ValueError("a brief needs a theme")
+    return {
+        "theme": theme.strip(),
+        "purpose": purpose.strip() or "（指定なし）",
+        "audience": audience.strip() or "（指定なし）",
+        "key_points": [p.strip() for p in key_points if p.strip()],
+        "target_length": target_length,
+    }
+
+
+def write(
+    conn: sqlite3.Connection,
+    provider: llm.Provider,
+    brief: dict,
+    use_profile: bool = True,
+    mode: int | None = None,
+    pinned: list[tuple[str, list[str]]] | None = None,
+    profile_id: str | None = None,
+    budget: int = DEFAULT_BUDGET,
+    again: bool = False,
+) -> Written:
+    """Write one article for a brief. The same request returns the stored article unless again.
+
+    mode: a style cluster index to write in; None lets the writer pick from the profile.
+    pinned: (article id, aspects) to always include, with what to borrow from each.
+    """
+    for _, aspects in pinned or []:
+        unknown = set(aspects) - set(ASPECTS)
+        if unknown:
+            raise ValueError(f"unknown aspects {sorted(unknown)}; choose from {sorted(ASPECTS)}")
+    try:
+        prof_full = profile.load(conn, profile_id)
+    except RuntimeError:
+        if use_profile:
+            raise
+        prof_full = None
+    if mode is not None:
+        indexes = {c["index"] for c in (prof_full or {}).get("clusters", [])}
+        if mode not in indexes:
+            raise ValueError(f"mode must be one of the profile's clusters {sorted(indexes)}")
+    prof = prof_full if use_profile else None
+    index = search.build_index(conn, min_chars=style.DEFAULT_MIN_CHARS)
+    query = " ".join([brief["theme"], *brief["key_points"]])
+    refs, cluster_idx = select_references(conn, index, query, prof_full, budget, pinned=pinned)
+    req, version = _request(brief, refs, prof, mode if prof else None, None, _common(conn))
+    input_hash = req.request_hash(provider.model)
+    target_id = stable_id("brief", json.dumps(brief, ensure_ascii=False, sort_keys=True))
+    condition = ("profile_rag_mode" if mode is not None else "profile_rag") if prof else "rag_only"
+    # the same request again stores as <hash>#2, #3, ...
+    rows = conn.execute(
+        "SELECT id, output FROM generation_runs WHERE target_type = 'brief' AND target_id = ?"
+        " AND (input_hash = ? OR input_hash LIKE ? || '#%') ORDER BY created_at DESC, id DESC",
+        (target_id, input_hash, input_hash),
+    ).fetchall()
+    if rows and not again:
+        return Written(rows[0]["id"], rows[0]["output"], refs, mode, cached=True)
+    if rows:
+        input_hash += f"#{len(rows) + 1}"
+    call_id, resp = llm.call(conn, provider, req)
+    checks = {"cluster": cluster_idx, "mode": mode, "brief": brief}
+    gen_id = _store(
+        conn,
+        ("brief", target_id, condition),
+        (call_id, resp, version, input_hash),
+        prof,
+        refs,
+        checks,
+    )
+    return Written(gen_id, resp.text, refs, mode, cached=False)
+
+
 # -- batch over eval tasks -----------------------------------------------------
 
 
@@ -245,8 +392,7 @@ def run(
         prof_full = None
     prof = prof_full if condition in PROFILE_CONDITIONS else None
     index = search.build_index(conn, min_chars=style.DEFAULT_MIN_CHARS)
-    # a series makes its names "common" in 3-4 articles: mask all but the author's habits
-    common = leaks.common_terms(list(learning_articles(conn)), min_articles=MASK_KEEP_MIN_ARTICLES)
+    common = _common(conn)
     result = BatchResult(dataset_id=dataset_id)
     job_id = _start_job(
         conn,
@@ -266,18 +412,7 @@ def run(
         # profile_rag: the writer picks the mode from the list. profile_rag_mode: the mode is
         # given, as a user would choose it; for eval tasks, the original article's cluster.
         mode = mode_of(prof_full, task["article_id"]) if condition == "profile_rag_mode" else None
-        system, user = build_prompt(brief, refs, prof, mode, task["article_id"], common)
-        version = GENERATE_PROMPT_VERSION
-        if prof:
-            version += "+" + profile.RENDER_VERSION
-        req = llm.LLMRequest(
-            purpose="styled_generate",
-            prompt_version=version,
-            system=system,
-            user=user,
-            max_tokens=16000,
-            metadata={**brief, "profile": prof is not None, "references": len(refs)},
-        )
+        req, version = _request(brief, refs, prof, mode, task["article_id"], common)
         input_hash = req.request_hash(provider.model)
         if conn.execute(
             "SELECT 1 FROM generation_runs WHERE target_type = 'eval_task' AND target_id = ?"
@@ -291,28 +426,14 @@ def run(
         try:
             result.calls += 1
             call_id, resp = llm.call(conn, provider, req)
-            checks = {"cluster": cluster_idx, "mode": mode}
-            with conn:
-                conn.execute(
-                    "INSERT INTO generation_runs (id, target_type, target_id, condition, model,"
-                    " prompt_version, profile_version, references_json, input_hash, output,"
-                    " llm_call_id, checks, created_at)"
-                    " VALUES (?, 'eval_task', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        ulid("gen"),
-                        task["id"],
-                        condition,
-                        resp.model,
-                        version,
-                        prof["id"] if prof else None,
-                        json.dumps([r.meta() for r in refs], ensure_ascii=False),
-                        input_hash,
-                        resp.text,
-                        call_id,
-                        json.dumps(checks, ensure_ascii=False),
-                        now(),
-                    ),
-                )
+            _store(
+                conn,
+                ("eval_task", task["id"], condition),
+                (call_id, resp, version, input_hash),
+                prof,
+                refs,
+                {"cluster": cluster_idx, "mode": mode},
+            )
             result.done += 1
         except llm.LLMError as exc:
             result.failed.append({"item": task["id"], "error": repr(exc)})

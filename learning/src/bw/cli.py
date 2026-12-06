@@ -253,6 +253,50 @@ def cmd_generate(args, conn) -> int:
     return 1 if result.failed else 0
 
 
+def _pins(specs: list[str]) -> list[tuple[str, list[str]]]:
+    """art_xxx or art_xxx:structure,mood"""
+    out = []
+    for spec in specs:
+        art_id, _, aspects = spec.partition(":")
+        out.append((art_id, [a for a in aspects.split(",") if a]))
+    return out
+
+
+def cmd_write(args, conn) -> int:
+    if args.brief:
+        brief = json.loads(Path(args.brief).read_text(encoding="utf-8"))
+        brief = generate.make_brief(
+            brief.get("theme", ""),
+            brief.get("key_points", []),
+            brief.get("purpose", ""),
+            brief.get("audience", ""),
+            int(brief.get("target_length", args.length)),
+        )
+    else:
+        brief = generate.make_brief(
+            args.theme or "", args.point, args.purpose, args.audience, args.length
+        )
+    w = generate.write(
+        conn,
+        _provider(args),
+        brief,
+        use_profile=not args.no_profile,
+        mode=args.mode,
+        pinned=_pins(args.pin),
+        profile_id=args.profile,
+        budget=args.budget,
+        again=args.again,
+    )
+    if args.out:
+        Path(args.out).write_text(w.text + "\n", encoding="utf-8")
+    else:
+        print(w.text)
+    refs = ", ".join(f"{r.role}:{r.article['title']}" for r in w.references)
+    note = " (stored earlier; --again to write anew)" if w.cached else ""
+    print(f"\n[{w.generation_id}{note}] references: {refs}", file=sys.stderr)
+    return 0
+
+
 def _print_judge(rep: dict) -> None:
     def num(s: dict, k: str, width: int) -> str:
         return f"{s[k]:>{width}.2f}" if k in s else f"{'-':>{width}}"
@@ -482,6 +526,31 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sp.add_argument("--include-flagged", action="store_true")
     sp.set_defaults(func=cmd_generate)
+
+    sp = sub.add_parser("write", help="write an article for your brief in your style")
+    llm_opts(sp)
+    sp.add_argument("--theme", help="what the article is about")
+    sp.add_argument("--point", action="append", default=[], help="a point to cover (repeat)")
+    sp.add_argument("--purpose", default="")
+    sp.add_argument("--audience", default="")
+    sp.add_argument("--length", type=int, default=1500, help="target characters")
+    sp.add_argument("--brief", help="JSON file with theme, key_points, purpose, audience, ...")
+    sp.add_argument(
+        "--pin",
+        action="append",
+        default=[],
+        help="article id to use as a reference, optionally with aspects: "
+        f"art_xxx:structure,mood ({', '.join(generate.ASPECTS)})",
+    )
+    sp.add_argument("--mode", type=int, help="style cluster to write in (see `bw profile`)")
+    sp.add_argument("--no-profile", action="store_true", help="references only")
+    sp.add_argument("--profile", help="profile id (default: the active one)")
+    sp.add_argument(
+        "--budget", type=int, default=generate.DEFAULT_BUDGET, help="reference characters"
+    )
+    sp.add_argument("--again", action="store_true", help="write anew even if stored")
+    sp.add_argument("--out", help="write the article to this file (default: stdout)")
+    sp.set_defaults(func=cmd_write)
 
     sp = sub.add_parser("judge", help="LLM compares conditions blind, with a fixed rubric")
     llm_opts(sp)

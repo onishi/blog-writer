@@ -16,7 +16,10 @@ References lend style only. Against carrying their facts over (generate-2):
   - at most one reference per series (titles sharing a 4-character run with 2+ characters
     that are not hiragana, e.g. "田んぼの学校"): same-series articles share places, people
     and events with the new one;
-  - excerpts mask names, places, numbers and rare words as 〇〇 (`leaks.mask_facts`).
+  - excerpts mask names, places, numbers and rare words as 〇〇 (`leaks.mask_facts`);
+  - (refs-2) none of the brief's own series: a theme sharing a title's series run, e.g.
+    "田んぼの学校の収穫編" and "田んぼの学校で田植え", is the same event, and its episodes
+    (who came, how they got there) survive masking.
 The prompt says so too, and `leaks.leak_check` (run by `bw evaluate`) flags names and terms that
 appear in a reference and in the output but not in the brief.
 """
@@ -35,6 +38,9 @@ from .evaluation import BatchResult, _finish_job, _start_job, _tasks, brief_prom
 from .ids import now, stable_id, ulid
 
 GENERATE_PROMPT_VERSION = "generate-2"
+# how references are chosen; kept apart from the prompt version, so a change that leaves a
+# task's references as they were does not generate it again (recorded in checks)
+REFERENCES_VERSION = "refs-2"
 CONDITIONS = ("rag_only", "profile_rag", "profile_rag_mode")
 PROFILE_CONDITIONS = ("profile_rag", "profile_rag_mode")
 DEFAULT_BUDGET = 6000  # characters of reference excerpts
@@ -69,6 +75,10 @@ SYSTEM_REFS = """
 SYSTEM_PROFILE = """
 文体プロファイルについて:
 - <profile> タグ内は、この書き手の書き方を分析したものです。数値は目安なので、自然に従う。
+- カギ括弧の引用は書き方の例です。その言葉や中身をそのまま使わないこと。
+- 知人の登場（id: 表記）、過去記事へのリンク、連載の何日目、ハッシュタグ、年齢や経歴、
+  「時期による変化」に出てくる話題などの具体的な中身は、依頼にあるときだけ書く。
+  依頼になければ、その習慣は使わない。
 """
 
 
@@ -113,6 +123,21 @@ def same_series(a: str, b: str) -> bool:
     return bool(title_grams(a) & title_grams(b))
 
 
+def theme_series(title: str, theme: str, common: set[str] = frozenset()) -> bool:
+    """A title of the brief's own series: stricter than same_series, as a theme is long prose.
+
+    A shared run of 5+ characters, 2+ of them not hiragana, that does not overlap one of the
+    author's everyday words: "田んぼの学校" makes a series, "エンジニア" or "の振り返り" does not.
+    """
+    for i in range(len(title) - 4):
+        g = title[i : i + 5]
+        if _NOT_SERIES.search(g) or len(re.sub(r"[ぁ-ゖー]", "", g)) < 2 or g not in theme:
+            continue
+        if not any(t in g.lower() or g.lower() in t for t in common):
+            return True
+    return False
+
+
 def index_title(conn: sqlite3.Connection, article_id: str) -> str:
     row = conn.execute("SELECT title FROM source_articles WHERE id = ?", (article_id,)).fetchone()
     if row is None:
@@ -148,8 +173,14 @@ def select_references(
     budget: int = DEFAULT_BUDGET,
     pinned: list[tuple[str, list[str]]] | None = None,
     exclude: set[str] | None = None,
+    theme: str | None = None,
+    common: set[str] | None = None,
 ) -> tuple[list[Reference], int | None]:
-    """References in priority order, cut to the budget. Returns them and the chosen cluster."""
+    """References in priority order, cut to the budget. Returns them and the chosen cluster.
+
+    theme: the brief's theme; articles of its series are left out (pinned ones stay).
+    common: the author's everyday words, which do not make a series.
+    """
     by_id = {a["id"]: a for a in index.articles}
     # 10 hits: spares for those dropped as the same series
     hits = index.search(query, k=10, exclude=exclude)
@@ -165,6 +196,8 @@ def select_references(
         candidates.append(Reference(art, "pinned", aspects=aspects))
     related = []
     for h in hits:
+        if theme and theme_series(h.article["title"], theme, common or frozenset()):
+            continue
         if not any(same_series(h.article["title"], r.article["title"]) for r in related):
             related.append(Reference(h.article, "related", h.score))
     candidates += related[:2]
@@ -187,8 +220,9 @@ def select_references(
     for ref in candidates:
         if ref.article["id"] in seen:
             continue
-        if ref.role != "pinned" and any(
-            same_series(ref.article["title"], c.article["title"]) for c in chosen
+        if ref.role != "pinned" and (
+            any(same_series(ref.article["title"], c.article["title"]) for c in chosen)
+            or (theme and theme_series(ref.article["title"], theme, common or frozenset()))
         ):
             continue
         cost = min(EXCERPT_CHARS, len(ref.article["normalized_body"]))
@@ -362,8 +396,11 @@ def write(
     prof = prof_full if use_profile else None
     index = search.build_index(conn, min_chars=style.DEFAULT_MIN_CHARS)
     query = " ".join([brief["theme"], *brief["key_points"]])
-    refs, cluster_idx = select_references(conn, index, query, prof_full, budget, pinned=pinned)
-    req, version = _request(brief, refs, prof, mode if prof else None, None, _common(conn))
+    common = _common(conn)
+    refs, cluster_idx = select_references(
+        conn, index, query, prof_full, budget, pinned=pinned, theme=brief["theme"], common=common
+    )
+    req, version = _request(brief, refs, prof, mode if prof else None, None, common)
     input_hash = req.request_hash(provider.model)
     target_id = stable_id("brief", json.dumps(brief, ensure_ascii=False, sort_keys=True))
     condition = ("profile_rag_mode" if mode is not None else "profile_rag") if prof else "rag_only"
@@ -378,7 +415,12 @@ def write(
     if rows:
         input_hash += f"#{len(rows) + 1}"
     call_id, resp = llm.call(conn, provider, req)
-    checks = {"cluster": cluster_idx, "mode": mode, "brief": brief}
+    checks = {
+        "cluster": cluster_idx,
+        "mode": mode,
+        "brief": brief,
+        "references": REFERENCES_VERSION,
+    }
     gen_id = _store(
         conn,
         ("brief", target_id, condition),
@@ -431,7 +473,9 @@ def run(
         query = " ".join([brief["theme"], *brief["key_points"]])
         # a task made from a train article (leave-one-out) must not see that article
         own = {task["article_id"]}
-        refs, cluster_idx = select_references(conn, index, query, prof_full, budget, exclude=own)
+        refs, cluster_idx = select_references(
+            conn, index, query, prof_full, budget, exclude=own, theme=brief["theme"], common=common
+        )
         # profile_rag: the writer picks the mode from the list. profile_rag_mode: the mode is
         # given, as a user would choose it; for eval tasks, the original article's cluster.
         mode = mode_of(prof_full, task["article_id"]) if condition == "profile_rag_mode" else None
@@ -455,7 +499,7 @@ def run(
                 (call_id, resp, version, input_hash),
                 prof,
                 refs,
-                {"cluster": cluster_idx, "mode": mode},
+                {"cluster": cluster_idx, "mode": mode, "references": REFERENCES_VERSION},
             )
             result.done += 1
         except llm.LLMError as exc:

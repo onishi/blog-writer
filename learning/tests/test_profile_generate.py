@@ -185,6 +185,10 @@ def test_same_series_titles():
     assert generate.same_series("YAPC::Asia 2015 で話しました", "YAPC::Kyoto に行った")
     assert not generate.same_series("猫を飼いました", "犬を飼いました")
     assert not generate.same_series("北海道に行った", "北海道で食べた")  # 3-char overlap only
+    theme = "宝酒造主催「田んぼの学校」収穫編と、2025年の振り返り、エンジニアの話"
+    assert generate.theme_series("田んぼの学校で田植え体験してきました", theme)
+    assert not generate.theme_series("2024年振り返り", theme)
+    assert not generate.theme_series("エンジニアブロガー祭り", theme, {"エンジニア"})
     assert not generate.same_series("行ってきました", "書いてきました")  # hiragana only
 
 
@@ -545,3 +549,13 @@ def test_trace_generation_to_its_sources(with_profile, capsys):
     assert cli.cmd_show(args, with_profile) == 0
     out = capsys.readouterr().out
     assert "references:" in out and "<-" in out and t["output"][:20] in out
+
+
+def test_references_leave_out_the_brief_series(with_profile):
+    prof = profile.load(with_profile)
+    index = search.build_index(with_profile)
+    top = index.articles[0]["title"] + "について"
+    refs, _ = generate.select_references(with_profile, index, top, prof, budget=100_000)
+    assert any(generate.theme_series(r.article["title"], top) for r in refs)
+    refs, _ = generate.select_references(with_profile, index, top, prof, budget=100_000, theme=top)
+    assert refs and not any(generate.theme_series(r.article["title"], top) for r in refs)

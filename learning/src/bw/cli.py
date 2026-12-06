@@ -286,6 +286,7 @@ def cmd_write(args, conn) -> int:
         profile_id=args.profile,
         budget=args.budget,
         again=args.again,
+        like=_pins([args.like])[0] if args.like else None,
     )
     if args.out:
         Path(args.out).write_text(w.text + "\n", encoding="utf-8")
@@ -294,6 +295,13 @@ def cmd_write(args, conn) -> int:
     refs = ", ".join(f"{r.role}:{r.article['title']}" for r in w.references)
     note = " (stored earlier; --again to write anew)" if w.cached else ""
     print(f"\n[{w.generation_id}{note}] references: {refs}", file=sys.stderr)
+    return 0
+
+
+def cmd_similar(args, conn) -> int:
+    for s in cluster.similar(conn, args.article, k=args.k):
+        a = s.article
+        print(f"{s.distance:6.2f}  {(a['published_at'] or '')[:10]}  {a['title']}  ({a['id']})")
     return 0
 
 
@@ -516,6 +524,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--k", type=int, default=10)
     sp.set_defaults(func=cmd_search)
 
+    sp = sub.add_parser("similar", help="learning articles closest in style to one (not theme)")
+    sp.add_argument("article", help="article id (see `bw search`)")
+    sp.add_argument("--k", type=int, default=5)
+    sp.set_defaults(func=cmd_similar)
+
     sp = sub.add_parser("generate", help="generate eval-task articles with references/profile")
     llm_opts(sp)
     sp.add_argument("--condition", choices=generate.CONDITIONS, default="profile_rag")
@@ -541,6 +554,10 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         help="article id to use as a reference, optionally with aspects: "
         f"art_xxx:structure,mood ({', '.join(generate.ASPECTS)})",
+    )
+    sp.add_argument(
+        "--like",
+        help="pin this article and the 2 closest to it in style (art_xxx or art_xxx:aspects)",
     )
     sp.add_argument("--mode", type=int, help="style cluster to write in (see `bw profile`)")
     sp.add_argument("--no-profile", action="store_true", help="references only")

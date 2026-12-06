@@ -485,3 +485,27 @@ def test_write_from_own_brief(with_profile, tmp_path, capsys):
     assert cli.cmd_write(args, with_profile) == 0
     assert out.read_text(encoding="utf-8").strip()
     assert "references: pinned:" in capsys.readouterr().err
+
+
+def test_similar_in_style_and_write_like(with_profile, capsys):
+    from bw import cli
+
+    arts = search.build_index(with_profile, min_chars=style.DEFAULT_MIN_CHARS).articles
+    target = arts[0]["id"]
+    sims = cluster.similar(with_profile, target, k=3)
+    assert sims and target not in {s.article["id"] for s in sims}
+    assert [s.distance for s in sims] == sorted(s.distance for s in sims)
+    with pytest.raises(ValueError, match="learning article"):
+        cluster.similar(with_profile, "art_missing")
+
+    brief = generate.make_brief("ぬか漬け", ["きっかけ"])
+    w = generate.write(with_profile, llm.FakeProvider(), brief, like=(target, ["structure"]))
+    pinned = [r for r in w.references if r.role == "pinned"]
+    assert pinned[0].article["id"] == target
+    assert {r.article["id"] for r in pinned[1:]} <= {s.article["id"] for s in sims}
+    assert all(r.aspects == ["structure"] for r in pinned)
+    titles = [r.article["title"] for r in pinned]
+    assert not any(generate.same_series(titles[0], t) for t in titles[1:])
+
+    assert cli.cmd_similar(cli.build_parser().parse_args(["similar", target]), with_profile) == 0
+    assert "(art_" in capsys.readouterr().out

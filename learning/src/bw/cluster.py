@@ -396,3 +396,41 @@ def report(conn: sqlite3.Connection, run_id: str | None = None) -> dict:
             }
         )
     return out
+
+
+# -- articles close in style -----------------------------------------------------
+
+
+@dataclass
+class Similar:
+    article: sqlite3.Row
+    distance: float
+
+
+def similar(
+    conn: sqlite3.Connection,
+    article_id: str,
+    k: int = 5,
+    min_chars: int = style.DEFAULT_MIN_CHARS,
+) -> list[Similar]:
+    """Learning articles closest in style to one, by the clustering features (not by theme).
+
+    Uses the LLM traits too when the article and enough others have them.
+    """
+    members = _load_members(conn, min_chars, use_traits=True)
+    if not any(m.article["id"] == article_id for m in members) or len(members) < k + 1:
+        members = _load_members(conn, min_chars, use_traits=False)
+    target = next((i for i, m in enumerate(members) if m.article["id"] == article_id), None)
+    if target is None:
+        raise ValueError(
+            f"article {article_id} is not a learning article of {min_chars}+ characters"
+        )
+    columns = sorted(members[0].vector)
+    points = _standardize([m.vector for m in members], columns)
+    out = [
+        Similar(m.article, math.sqrt(_dist2(points[target], points[i])))
+        for i, m in enumerate(members)
+        if i != target
+    ]
+    out.sort(key=lambda s: (s.distance, s.article["id"]))
+    return out[:k]

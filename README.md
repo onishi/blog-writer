@@ -140,6 +140,7 @@ bw write --provider gemini --theme "ぬか漬けを始めた" \
 |---|---|
 | `--theme`、`--point`（繰り返し可）、`--purpose`、`--audience`、`--length` | 執筆依頼。`--brief 依頼.json` でまとめて渡すこともできる |
 | `--pin <記事 ID>[:観点,…]` | 必ず参考にする過去記事。観点は `vocabulary`（語彙）、`structure`（構成）、`mood`（雰囲気）、`logic`（論理展開）。記事 ID は `bw search` で調べる |
+| `--like <記事 ID>[:観点,…]` | その記事と、文体が近い記事 2 件を必ず参考にする（同じシリーズの記事は除く）。文体が近い記事は `bw similar <記事 ID>` で確かめられる |
 | `--mode <番号>` | 書き方のモード（文体クラスタ）を指定する。番号は `bw profile` で見る。省くと依頼に合うものを選ばせる |
 | `--no-profile` | プロファイルを使わず、過去記事だけで書く |
 | `--again` | 同じ依頼でも書き直す（省くと前に書いたものを返し、LLM は呼ばない） |
@@ -214,6 +215,7 @@ bw judge --human --dataset <評価データの ID>    # 取り込んだ回答を
 | `bw build-profile` | 文体プロファイルを作る（`--stats-only` で LLM なし、`--draft` で有効にしない） |
 | `bw profile` | プロファイルを表示する（既定は有効なもの。`-v` で古い時期と根拠も） |
 | `bw search QUERY` | 学習用の記事をテーマで探す |
+| `bw similar` | 指定した記事に文体が近い記事を探す（テーマではなく書き方の近さ） |
 | `bw write` | 自分の依頼から、自分の文体で記事を書く（`--pin`、`--mode`） |
 | `bw generate` | 過去記事やプロファイルを使って評価用の依頼から記事を生成する（`--condition rag_only` / `profile_rag`） |
 | `bw evaluate` | 生成文と原文の距離を測る（`--json` で詳細） |

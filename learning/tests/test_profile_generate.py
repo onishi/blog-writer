@@ -509,3 +509,39 @@ def test_similar_in_style_and_write_like(with_profile, capsys):
 
     assert cli.cmd_similar(cli.build_parser().parse_args(["similar", target]), with_profile) == 0
     assert "(art_" in capsys.readouterr().out
+
+
+def test_trace_generation_to_its_sources(with_profile, capsys):
+    from bw import cli, judge
+
+    provider = llm.FakeProvider()
+    evaluation.make_eval_tasks(with_profile, provider)
+    evaluation.run_baseline(with_profile, provider)
+    for cond in generate.CONDITIONS:
+        generate.run(with_profile, provider, condition=cond)
+    judge.run(with_profile, provider, rounds=1)
+    gen_id = with_profile.execute(
+        "SELECT id FROM generation_runs WHERE condition = 'profile_rag_mode' LIMIT 1"
+    ).fetchone()[0]
+    t = generate.trace(with_profile, gen_id)
+    assert t["original"]["id"] and t["brief"]["theme"]
+    assert t["references"] and t["profile"]["rules"]
+    # mode given: only that cluster's rules besides the global ones; else every cluster's
+    scopes = {r["scope"] for r in t["profile"]["rules"] if r["layer"] == "cluster"}
+    if t["mode"] is not None:
+        assert scopes <= {f"cluster:{t['mode']}"}
+    else:
+        assert len(scopes) > 1
+    llm_rules = [r for r in t["profile"]["rules"] if r["source"] == "llm"]
+    assert any(e["title"] for r in llm_rules for e in r["evidence"])
+    assert t["judgments"] and 1 <= t["judgments"][0]["rank"] <= t["judgments"][0]["of"]
+
+    w = generate.write(with_profile, provider, generate.make_brief("ぬか漬け", ["きっかけ"]))
+    assert generate.trace(with_profile, w.generation_id)["brief"]["theme"] == "ぬか漬け"
+    with pytest.raises(ValueError, match="no generation"):
+        generate.trace(with_profile, "gen_missing")
+
+    args = cli.build_parser().parse_args(["show", gen_id, "--output", "-v"])
+    assert cli.cmd_show(args, with_profile) == 0
+    out = capsys.readouterr().out
+    assert "references:" in out and "<-" in out and t["output"][:20] in out

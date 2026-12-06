@@ -305,6 +305,50 @@ def cmd_similar(args, conn) -> int:
     return 0
 
 
+def cmd_show(args, conn) -> int:
+    t = generate.trace(conn, args.generation)
+    if args.json:
+        _print(t)
+        return 0
+    print(f"generation {t['id']}  {t['condition']}  {t['model']}  {t['prompt_version']}")
+    print(f"created {t['created_at']}  target {t['target']['type']}:{t['target']['id']}")
+    if "original" in t:
+        print(f"original: {t['original']['title']}  ({t['original']['id']})")
+    if t["brief"]:
+        b = t["brief"]
+        print(f"\nbrief: {b['theme']}")
+        for p in b["key_points"]:
+            print(f"  - {p}")
+    print("\nreferences:")
+    for r in t["references"]:
+        how = f" [{', '.join(r['aspects'])}]" if r.get("aspects") else ""
+        print(f"  {r['role']:<8} {r['title']}  ({r['id']}){how}")
+    if "profile" in t:
+        p = t["profile"]
+        mode = "writer picks" if t["mode"] is None else f"cluster {t['mode']}"
+        print(f"\nprofile {p['id']} v{p['version']} ({p['status']}), mode: {mode}")
+        for r in p["rules"]:
+            if r["source"] != "llm" and not args.verbose:
+                continue
+            print(f"  [{r['layer']}/{r['scope']}] {r['text']}")
+            for e in r["evidence"]:
+                print(f"      <- {e['title']}  ({e['id']})")
+        if not args.verbose:
+            print("  (statistical rules: --verbose)")
+    for j in t["judgments"]:
+        fab = f"  fabricated: {'; '.join(j['fabricated'])}" if j.get("fabricated") else ""
+        score = f"  overall {j['overall']}" if "overall" in j else ""
+        print(
+            f"\n{j['model']} ({j['rubric_version']} round {j['round']}): rank {j['rank']}/"
+            f"{j['of']}{score}{fab}"
+        )
+        if j.get("reason") or j.get("note"):
+            print(f"  {j.get('reason') or j.get('note')}")
+    if args.output:
+        print("\n" + t["output"])
+    return 0
+
+
 def _print_judge(rep: dict) -> None:
     def num(s: dict, k: str, width: int) -> str:
         return f"{s[k]:>{width}.2f}" if k in s else f"{'-':>{width}}"
@@ -568,6 +612,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--again", action="store_true", help="write anew even if stored")
     sp.add_argument("--out", help="write the article to this file (default: stdout)")
     sp.set_defaults(func=cmd_write)
+
+    sp = sub.add_parser("show", help="trace a generation to its brief, profile and references")
+    sp.add_argument("generation", help="generation id (gen_...)")
+    sp.add_argument("--output", action="store_true", help="print the generated text too")
+    sp.add_argument("--verbose", "-v", action="store_true", help="statistical rules too")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(func=cmd_show)
 
     sp = sub.add_parser("judge", help="LLM compares conditions blind, with a fixed rubric")
     llm_opts(sp)

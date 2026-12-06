@@ -9,7 +9,8 @@ References are chosen by priority within a character budget:
   related   articles on a similar theme (search over the brief)
   cluster   a representative of the style cluster most common among the related articles
   recent    the newest article, for how the author writes now
-  pinned    articles the caller names, with the aspects to borrow (vocabulary, structure, ...)
+  pinned    articles the caller names, with the aspects to borrow (vocabulary, structure, ...),
+            or one article and those closest to it in style (`write(like=...)`)
 
 References lend style only. Against carrying their facts over (generate-2):
   - at most one reference per series (titles sharing a 4-character run with 2+ characters
@@ -28,7 +29,7 @@ import sqlite3
 from collections import Counter
 from dataclasses import dataclass, field
 
-from . import leaks, llm, profile, search, style
+from . import cluster, leaks, llm, profile, search, style
 from .corpus import learning_articles
 from .evaluation import BatchResult, _finish_job, _start_job, _tasks, brief_prompt, latest_dataset
 from .ids import now, stable_id, ulid
@@ -38,6 +39,7 @@ CONDITIONS = ("rag_only", "profile_rag", "profile_rag_mode")
 PROFILE_CONDITIONS = ("profile_rag", "profile_rag_mode")
 DEFAULT_BUDGET = 6000  # characters of reference excerpts
 EXCERPT_CHARS = 1500
+LIKE_EXTRA = 2  # articles close in style added to the one named with --like
 MASK_KEEP_MIN_ARTICLES = 6  # words in this many articles are habits, left unmasked
 ASPECTS = {
     "vocabulary": "語彙・言い回し",
@@ -109,6 +111,13 @@ def title_grams(title: str) -> set[str]:
 
 def same_series(a: str, b: str) -> bool:
     return bool(title_grams(a) & title_grams(b))
+
+
+def index_title(conn: sqlite3.Connection, article_id: str) -> str:
+    row = conn.execute("SELECT title FROM source_articles WHERE id = ?", (article_id,)).fetchone()
+    if row is None:
+        raise ValueError(f"no article {article_id}")
+    return row["title"]
 
 
 def choose_cluster(prof: dict | None, related_ids: list[str]) -> int | None:
@@ -316,12 +325,26 @@ def write(
     profile_id: str | None = None,
     budget: int = DEFAULT_BUDGET,
     again: bool = False,
+    like: tuple[str, list[str]] | None = None,
 ) -> Written:
     """Write one article for a brief. The same request returns the stored article unless again.
 
     mode: a style cluster index to write in; None lets the writer pick from the profile.
     pinned: (article id, aspects) to always include, with what to borrow from each.
+    like: (article id, aspects): pin that article and the LIKE_EXTRA articles closest to it
+      in style (not theme) and not of its series, all with those aspects.
     """
+    pinned = list(pinned or [])
+    if like:
+        like_id, aspects = like
+        pinned.append((like_id, aspects))
+        titles = [index_title(conn, like_id)]
+        for sim in cluster.similar(conn, like_id, k=LIKE_EXTRA * 5):
+            if len(titles) > LIKE_EXTRA:
+                break
+            if not any(same_series(sim.article["title"], t) for t in titles):  # facts again
+                pinned.append((sim.article["id"], aspects))
+                titles.append(sim.article["title"])
     for _, aspects in pinned or []:
         unknown = set(aspects) - set(ASPECTS)
         if unknown:

@@ -22,7 +22,7 @@ import statistics
 from dataclasses import dataclass, field
 
 from . import features, generate, judge, llm, profile
-from .evaluation import _tasks, latest_generations
+from .evaluation import _profile_eras, _tasks, era_of, latest_generations
 from .ids import now, ulid
 from .normalize import markdown_to_segments
 
@@ -164,7 +164,10 @@ def compare(
     def left() -> int | None:
         return None if max_calls is None else max(0, max_calls - calls)
 
+    era_names = _profile_eras(conn)
     per_dataset, all_rows, all_outs, incomplete = {}, [], [], 0
+    era_rows: dict[str, list] = {}
+    era_outs: dict[str, list] = {}
     for ds in datasets:
         for prof_id in (base["id"], cand["id"]):
             r = generate.run(
@@ -191,17 +194,19 @@ def compare(
                 incomplete += 1
                 continue
             original = conn.execute(
-                "SELECT segments FROM source_articles WHERE id = ?", (task["article_id"],)
+                "SELECT segments, published_at FROM source_articles WHERE id = ?",
+                (task["article_id"],),
             ).fetchone()
+            era = era_of(era_names, original["published_at"])
             ref = features.extract(json.loads(original["segments"]))
-            rows.append(
-                {
-                    k: features.distance(features.extract(markdown_to_segments(g["output"])), ref)[
-                        "overall"
-                    ]
-                    for k, g in (("candidate", gc), ("baseline", gb))
-                }
-            )
+            dist = {
+                k: features.distance(features.extract(markdown_to_segments(g["output"])), ref)[
+                    "overall"
+                ]
+                for k, g in (("candidate", gc), ("baseline", gb))
+            }
+            rows.append(dist)
+            era_rows.setdefault(era, []).append(dist)
             jr = judge.JudgeResult(dataset_id=ds)
             task_outs = judge.judge_task(
                 conn,
@@ -218,6 +223,7 @@ def compare(
             if len(task_outs) < rounds:
                 incomplete += 1
             outs += task_outs
+            era_outs.setdefault(era, []).extend(task_outs)
         per_dataset[ds] = {"split": splits[ds], **_summarize(rows, outs)}
         all_rows += rows
         all_outs += outs
@@ -227,7 +233,12 @@ def compare(
     if incomplete and result != "worse":
         # a worse verdict stands on what was judged; anything else needs every task
         result, reasons = "incomplete", [f"{incomplete} tasks not generated or judged", *reasons]
-    metrics = {"pooled": pooled, "datasets": per_dataset, "incomplete": incomplete}
+    metrics = {
+        "pooled": pooled,
+        "datasets": per_dataset,
+        "eras": {e: _summarize(era_rows[e], era_outs.get(e, [])) for e in sorted(era_rows)},
+        "incomplete": incomplete,
+    }
     config = {
         "rounds": rounds,
         "budget": budget,

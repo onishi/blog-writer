@@ -27,6 +27,7 @@ learning/                  Python CLI（bw）・学習・評価
     judge.py               条件名を隠した LLM による採点と集計
     blind.py               本人のブラインド比較（HTML の書き出し、回答の取り込み）
     experiment.py          プロファイルの版の比較・昇格・ロールバック
+    release.py             テスト用の記事での最終判定（唯一の読み出し口）と評価の経過
   tests/                   pytest
 packages/schema/           JSON Schema（Python と TypeScript の共通契約）
 tests/fixtures/            架空のテストデータとその生成スクリプト

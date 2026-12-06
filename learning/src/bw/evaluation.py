@@ -18,7 +18,7 @@ import statistics
 from dataclasses import dataclass, field
 
 from . import features, leaks, llm
-from .corpus import held_out_articles, learning_articles
+from .corpus import HeldOutAccessError, held_out_articles, learning_articles
 from .ids import now, stable_id, ulid
 from .normalize import markdown_to_segments
 
@@ -153,8 +153,12 @@ def make_eval_tasks(
     max_calls: int | None = None,
     leakage_threshold: float = DEFAULT_LEAKAGE_THRESHOLD,
     source: str = "validation",
+    allow_test: bool = False,
 ) -> BatchResult:
-    if source not in SOURCES:
+    if source == "test":
+        if not allow_test:
+            raise HeldOutAccessError("tasks from the test split are made by `bw release-check`")
+    elif source not in SOURCES:
         raise ValueError(f"source must be one of {SOURCES}")
     dataset_id, split_version = dataset_id_for(conn, provider, source)
     with conn:
@@ -163,7 +167,7 @@ def make_eval_tasks(
             " params, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
                 dataset_id,
-                "validation" if source == "validation" else "train_loo",
+                {"validation": "validation", "test": "test"}.get(source, "train_loo"),
                 split_version,
                 EVAL_TASK_PROMPT_VERSION,
                 provider.model,
@@ -173,8 +177,8 @@ def make_eval_tasks(
         )
     result = BatchResult(dataset_id=dataset_id)
     job_id = _start_job(conn, "make_eval_tasks", {"dataset_id": dataset_id})
-    if source == "validation":
-        articles = held_out_articles(conn, "validation", purpose="make_eval_tasks")
+    if source in ("validation", "test"):
+        articles = held_out_articles(conn, source, purpose="make_eval_tasks", allow_test=allow_test)
         result.too_short = sum(1 for a in articles if len(a["normalized_body"]) < min_chars)
         articles = [a for a in articles if len(a["normalized_body"]) >= min_chars]
         if limit is not None:
@@ -236,7 +240,8 @@ def make_eval_tasks(
 
 def latest_dataset(conn: sqlite3.Connection) -> str:
     row = conn.execute(
-        "SELECT id FROM eval_datasets ORDER BY created_at DESC, id LIMIT 1"
+        # the test set is never a default: only release checks name it
+        "SELECT id FROM eval_datasets WHERE split != 'test' ORDER BY created_at DESC, id LIMIT 1"
     ).fetchone()
     if row is None:
         raise RuntimeError("no eval dataset; run `bw make-eval-tasks` first")
@@ -269,7 +274,42 @@ def latest_generations(
     }
 
 
-def _tasks(conn: sqlite3.Connection, dataset_id: str, include_flagged: bool) -> list:
+def active_profile(conn: sqlite3.Connection) -> str | None:
+    row = conn.execute(
+        "SELECT id FROM style_profiles WHERE status = 'active' ORDER BY version DESC LIMIT 1"
+    ).fetchone()
+    return row[0] if row else None
+
+
+def _profile_eras(conn: sqlite3.Connection) -> list[str]:
+    """Era labels ('2011-2019', ...) of the active profile, else of the newest one."""
+    row = conn.execute(
+        "SELECT body FROM style_profiles ORDER BY status = 'active' DESC, version DESC LIMIT 1"
+    ).fetchone()
+    return list(json.loads(row["body"]).get("eras", {})) if row else []
+
+
+def era_of(eras: list[str], published_at: str | None) -> str:
+    """The era an article falls in; 'other' between or outside the profile's eras."""
+    if not published_at:
+        return "unknown"
+    year = int(published_at[:4])
+    for lbl in eras:
+        lo, _, hi = lbl.partition("-")
+        if lo.isdigit() and hi.isdigit() and int(lo) <= year <= int(hi):
+            return lbl
+    return "other"
+
+
+def _tasks(
+    conn: sqlite3.Connection, dataset_id: str, include_flagged: bool, allow_test: bool = False
+) -> list:
+    """The tasks of a dataset. Test-split tasks only for release checks (`allow_test`)."""
+    row = conn.execute("SELECT split FROM eval_datasets WHERE id = ?", (dataset_id,)).fetchone()
+    if row and row["split"] == "test" and not allow_test:
+        raise HeldOutAccessError(
+            f"{dataset_id} is built from the test split; only `bw release-check` reads it"
+        )
     sql = "SELECT * FROM eval_tasks WHERE dataset_id = ?"
     if not include_flagged:
         sql += " AND flagged = 0"
@@ -291,11 +331,12 @@ def run_baseline(
     dataset_id: str | None = None,
     max_calls: int | None = None,
     include_flagged: bool = False,
+    allow_test: bool = False,
 ) -> BatchResult:
     dataset_id = dataset_id or latest_dataset(conn)
     result = BatchResult(dataset_id=dataset_id)
     job_id = _start_job(conn, "baseline", {"dataset_id": dataset_id, "model": provider.model})
-    for task in _tasks(conn, dataset_id, include_flagged):
+    for task in _tasks(conn, dataset_id, include_flagged, allow_test):
         brief = json.loads(task["brief"])
         req = llm.LLMRequest(
             purpose="baseline_generate",
@@ -369,7 +410,10 @@ def _mean_distance(dists: list[dict]) -> dict:
 
 
 def evaluate(
-    conn: sqlite3.Connection, dataset_id: str | None = None, include_flagged: bool = False
+    conn: sqlite3.Connection,
+    dataset_id: str | None = None,
+    include_flagged: bool = False,
+    allow_test: bool = False,
 ) -> dict:
     """Score every condition that has generations for the dataset.
 
@@ -385,14 +429,20 @@ def evaluate(
     ]
     bodies = {r["id"]: r["normalized_body"] for r in learning_articles(conn)}
     common = leaks.common_terms(list(learning_articles(conn)))
+    eras = _profile_eras(conn)
     per_task = []
-    for task in _tasks(conn, dataset_id, include_flagged):
+    for task in _tasks(conn, dataset_id, include_flagged, allow_test):
         art = conn.execute(
             "SELECT * FROM source_articles WHERE id = ?", (task["article_id"],)
         ).fetchone()
         ref = features.extract(json.loads(art["segments"]))
         brief = json.loads(task["brief"])
-        entry = {"task_id": task["id"], "article_id": art["id"], "conditions": {}}
+        entry = {
+            "task_id": task["id"],
+            "article_id": art["id"],
+            "era": era_of(eras, art["published_at"]),
+            "conditions": {},
+        }
         latest = latest_generations(conn, task["id"])
         for cond, g in latest.items():
             gen = features.extract(markdown_to_segments(g["output"]))
@@ -436,10 +486,26 @@ def evaluate(
             if pairs and cond != "plain_llm"
             else None
         )
+    by_era = {}
+    for era in sorted({e["era"] for e in per_task}):
+        rows = [e for e in per_task if e["era"] == era]
+        by_era[era] = {
+            "tasks": len(rows),
+            "overall": {
+                c: statistics.fmean(
+                    e["conditions"][c]["overall"] for e in rows if c in e["conditions"]
+                )
+                for c in conds
+                if any(c in e["conditions"] for e in rows)
+            },
+        }
     config = {
+        "kind": "stats",
         "feature_version": features.FEATURE_VERSION,
         "conditions": conds,
         "include_flagged": include_flagged,
+        "profile_id": active_profile(conn),
+        "by_era": by_era,
     }
     run_id = ulid("eval")
     with conn:
@@ -455,4 +521,10 @@ def evaluate(
                 now(),
             ),
         )
-    return {"id": run_id, "dataset_id": dataset_id, "tasks": len(per_task), "summary": summary}
+    return {
+        "id": run_id,
+        "dataset_id": dataset_id,
+        "tasks": len(per_task),
+        "summary": summary,
+        "by_era": by_era,
+    }

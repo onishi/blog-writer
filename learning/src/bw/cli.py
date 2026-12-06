@@ -23,6 +23,7 @@ from . import (
     judge,
     llm,
     profile,
+    release,
     search,
     split,
     style,
@@ -137,7 +138,22 @@ def cmd_evaluate(args, conn) -> int:
         )
     print("±se: standard error of overall; <plain: share of tasks closer than plain_llm")
     print("leaks: terms from reference articles found in the output but not in the brief")
+    _print_eras(report["by_era"], "overall distance by era of the original")
     return 0
+
+
+def _print_eras(by_era: dict, title: str, fmt=lambda v: f"{v:.3f}") -> None:
+    if len(by_era) < 2:
+        return
+    conds = sorted({c for e in by_era.values() for c in e.get("overall", e.get("rank", {}))})
+    print(f"\n{title}")
+    print(f"{'era':<12}{'tasks':>6}" + "".join(f"{c[:16]:>18}" for c in conds))
+    for era, e in by_era.items():
+        vals = e.get("overall", e.get("rank", {}))
+        print(
+            f"{era:<12}{e['tasks']:>6}"
+            + "".join(f"{fmt(vals[c]) if c in vals else '-':>18}" for c in conds)
+        )
 
 
 def cmd_extract(args, conn) -> int:
@@ -309,6 +325,9 @@ def _print_comparison(c: experiment.Comparison) -> None:
     for ds, m in c.metrics["datasets"].items():
         line(ds, m["split"], m)
     line("pooled", "", c.metrics["pooled"])
+    if len(c.metrics.get("eras", {})) > 1:
+        for era, m in c.metrics["eras"].items():
+            line(f"era {era}", "", m)
     print(f"verdict: {c.verdict}")
     for r in c.reasons:
         print(f"  - {r}")
@@ -338,6 +357,71 @@ def cmd_promote(args, conn) -> int:
 
 def cmd_rollback(args, conn) -> int:
     print(json.dumps(experiment.rollback(conn, note=args.note or ""), ensure_ascii=False))
+    return 0
+
+
+def cmd_release_check(args, conn) -> int:
+    before = release.uses(conn)
+    if before:
+        print(f"note: the test split was read by {before} release checks before", file=sys.stderr)
+    out = release.check(conn, _provider(args), rounds=args.rounds, max_calls=args.max_calls)
+    if args.json:
+        _print(out)
+        return 0 if out["passed"] else 1
+    print(
+        f"release check  profile={out['profile_id']}  dataset={out['dataset_id']}"
+        f"  tasks={out['tasks']}  calls={out['calls']}"
+    )
+    print(f"{'condition':<14}{'distance':>10}{'judge':>8}{'rank':>7}{'1st':>6}")
+    for c in release.CONDITIONS:
+        j = out["judge"].get(c, {})
+        dist = out["stats"].get(c)
+        f = lambda v, spec: "-" if v is None else format(v, spec)  # noqa: E731
+        print(
+            f"{c:<14}{f(dist, '.3f'):>10}{f(j.get('overall'), '.2f'):>8}"
+            f"{f(j.get('rank'), '.2f'):>7}{f(j.get('first'), '.0%'):>6}"
+        )
+    print("PASS" if out["passed"] else "FAIL")
+    for r in out["reasons"]:
+        print(f"  - {r}")
+    print(f"the test split has now been read by {out['uses']} release checks")
+    return 0 if out["passed"] else 1
+
+
+def cmd_eval_report(args, conn) -> int:
+    items = release.history(conn)
+    if args.dataset:
+        items = [i for i in items if i.get("dataset_id") in (None, args.dataset)]
+    if args.json:
+        _print(items)
+        return 0
+    for i in items:
+        head = f"{i['at'][:16]}  {i['kind']:<13}"
+        if i["kind"] == "stats":
+            vals = "  ".join(f"{c}={v:.3f}" for c, v in i["values"].items())
+            print(f"{head} {i['split'] or ''} {i['dataset_id']}  profile={i['profile_id'] or '-'}")
+            print(f"    distance: {vals}")
+        elif i["kind"] in ("llm_judge", "human"):
+            vals = "  ".join(
+                f"{c}="
+                + ("-" if v["overall"] is None else f"{v['overall']:.2f}")
+                + f"/{v['first']:.0%}"
+                for c, v in i["values"].items()
+            )
+            print(f"{head} {i['split'] or ''} {i['dataset_id']}  profile={i['profile_id'] or '-'}")
+            print(f"    score/1st: {vals}")
+        elif i["kind"] == "comparison":
+            m = i["values"]
+            win = "-" if m["win"] is None else f"{m['win']:.0%}"
+            print(
+                f"{head} {i['candidate_id']} vs {i['baseline_id']}: {i['verdict']}"
+                f" (judge prefers candidate {win})"
+            )
+        else:
+            print(
+                f"{head} profile={i['profile_id']}: "
+                f"{'PASS' if i['passed'] else 'FAIL' if i['passed'] is False else '?'}"
+            )
     return 0
 
 
@@ -484,6 +568,9 @@ def _print_judge(rep: dict) -> None:
         print(f"  {pair}: {share:.0%}")
     if rep["first_place_agreement"] is not None:
         print(f"rounds agreeing on first place: {rep['first_place_agreement']:.0%}")
+    _print_eras(
+        rep.get("by_era", {}), "mean rank by era of the original (1 = best)", lambda v: f"{v:.2f}"
+    )
 
 
 def cmd_judge(args, conn) -> int:
@@ -713,6 +800,19 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("rollback", help="restore the profile the active one replaced")
     sp.add_argument("--note")
     sp.set_defaults(func=cmd_rollback)
+
+    sp = sub.add_parser(
+        "release-check", help="final check of the active profile on the test split (logged)"
+    )
+    llm_opts(sp)
+    sp.add_argument("--rounds", type=int, default=judge.DEFAULT_ROUNDS)
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(func=cmd_release_check)
+
+    sp = sub.add_parser("eval-report", help="evaluations, comparisons and release checks over time")
+    sp.add_argument("--dataset")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(func=cmd_eval_report)
 
     sp = sub.add_parser("search", help="search learning articles by theme")
     sp.add_argument("query")

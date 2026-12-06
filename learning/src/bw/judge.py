@@ -221,14 +221,22 @@ def _map_labels(out: dict, cands: list[dict]) -> dict:
 # -- report ----------------------------------------------------------------------
 
 
-def report(conn: sqlite3.Connection, dataset_id: str | None = None, store: bool = True) -> dict:
-    """Mean scores, mean rank and pairwise preferences per condition, from stored rounds."""
+def report(
+    conn: sqlite3.Connection,
+    dataset_id: str | None = None,
+    store: bool = True,
+    rubric_version: str = RUBRIC_VERSION,
+) -> dict:
+    """Mean scores, mean rank and pairwise preferences per condition, from stored rounds.
+
+    Also for the author's blind answers (`blind.HUMAN_VERSION`), which rank without scores.
+    """
     dataset_id = dataset_id or latest_dataset(conn)
     rows = conn.execute(
         "SELECT j.task_id, j.round, j.output, j.model FROM judgments j"
         " JOIN eval_tasks t ON t.id = j.task_id WHERE j.dataset_id = ? AND j.rubric_version = ?"
         " ORDER BY j.created_at",
-        (dataset_id, RUBRIC_VERSION),
+        (dataset_id, rubric_version),
     ).fetchall()
     latest: dict[tuple[str, int], dict] = {}
     for r in rows:  # the newest judgment per task and round
@@ -240,7 +248,11 @@ def report(conn: sqlite3.Connection, dataset_id: str | None = None, store: bool 
         scored = [o["scores"][c] for o in outs if c in o["scores"]]
         summary[c] = {
             "n": len(scored),
-            **{k: statistics.fmean(s[k] for s in scored) for k in CRITERIA},
+            **{
+                k: statistics.fmean(s[k] for s in scored)
+                for k in CRITERIA
+                if all(k in s for s in scored)
+            },
             "rank": statistics.fmean(o["ranking"].index(c) + 1 for o in outs if c in o["ranking"]),
             "first": sum(1 for o in outs if o["ranking"][:1] == [c]) / max(1, len(outs)),
             "fabricated": statistics.fmean(len(s["fabricated"]) for s in scored),
@@ -277,7 +289,12 @@ def report(conn: sqlite3.Connection, dataset_id: str | None = None, store: bool 
                 (
                     run_id,
                     dataset_id,
-                    json.dumps({"kind": "llm_judge", "rubric_version": RUBRIC_VERSION}),
+                    json.dumps(
+                        {
+                            "kind": "llm_judge" if rubric_version == RUBRIC_VERSION else "human",
+                            "rubric_version": rubric_version,
+                        }
+                    ),
                     json.dumps({k: v for k, v in out.items() if k != "dataset_id"}),
                     json.dumps(
                         [{"task_id": t, "rounds": os} for t, os in tasks.items()],

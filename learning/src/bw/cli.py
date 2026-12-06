@@ -12,7 +12,20 @@ import os
 import sys
 from pathlib import Path
 
-from . import cluster, db, evaluation, generate, importer, judge, llm, profile, search, split, style
+from . import (
+    blind,
+    cluster,
+    db,
+    evaluation,
+    generate,
+    importer,
+    judge,
+    llm,
+    profile,
+    search,
+    split,
+    style,
+)
 
 
 def _repo_root() -> Path:
@@ -241,8 +254,11 @@ def cmd_generate(args, conn) -> int:
 
 
 def _print_judge(rep: dict) -> None:
+    def num(s: dict, k: str, width: int) -> str:
+        return f"{s[k]:>{width}.2f}" if k in s else f"{'-':>{width}}"
+
     print(
-        f"llm judge  dataset={rep['dataset_id']}  tasks={rep['tasks']}"
+        f"judge  dataset={rep['dataset_id']}  tasks={rep['tasks']}"
         f"  judgments={rep['judgments']}  model={','.join(rep['models'])}"
     )
     print("scores 1-5 (higher = more like the author); rank 1 = most like the author")
@@ -252,9 +268,9 @@ def _print_judge(rep: dict) -> None:
     )
     for c, s in rep["summary"].items():
         print(
-            f"{c:<18}{s['n']:>4}{s['overall']:>9.2f}{s['endings']:>9.2f}{s['phrasing']:>9.2f}"
-            f"{s['structure']:>10.2f}{s['tone']:>7.2f}{s['rank']:>7.2f}{s['first']:>6.0%}"
-            f"{s['fabricated']:>9.2f}"
+            f"{c:<18}{s['n']:>4}{num(s, 'overall', 9)}{num(s, 'endings', 9)}"
+            f"{num(s, 'phrasing', 9)}{num(s, 'structure', 10)}{num(s, 'tone', 7)}"
+            f"{s['rank']:>7.2f}{s['first']:>6.0%}{s['fabricated']:>9.2f}"
         )
     print("\npreferred in the ranking (share of judgments):")
     for pair, share in rep["pairs"].items():
@@ -264,7 +280,7 @@ def _print_judge(rep: dict) -> None:
 
 
 def cmd_judge(args, conn) -> int:
-    if not args.report_only:
+    if not (args.report_only or args.human):
         result = judge.run(
             conn,
             _provider(args),
@@ -275,7 +291,31 @@ def cmd_judge(args, conn) -> int:
             include_flagged=args.include_flagged,
         )
         print(json.dumps(result.as_dict(), ensure_ascii=False))
-    rep = judge.report(conn, args.dataset)
+    rubric = blind.HUMAN_VERSION if args.human else judge.RUBRIC_VERSION
+    rep = judge.report(conn, args.dataset, rubric_version=rubric)
+    _print(rep) if args.json else _print_judge(rep)
+    return 0
+
+
+def cmd_blind_export(args, conn) -> int:
+    page, n = blind.export(
+        conn,
+        dataset_id=args.dataset,
+        conditions=args.conditions.split(",") if args.conditions else None,
+        include_flagged=args.include_flagged,
+    )
+    dataset_id = args.dataset or evaluation.latest_dataset(conn)
+    out = Path(args.out or _repo_root() / "evaluations" / f"blind-{dataset_id}.html")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(page, encoding="utf-8")
+    print(json.dumps({"out": str(out), "tasks": n}, ensure_ascii=False))
+    return 0
+
+
+def cmd_blind_import(args, conn) -> int:
+    answers = json.loads(Path(args.file).read_text(encoding="utf-8"))
+    print(json.dumps(blind.import_answers(conn, answers), ensure_ascii=False))
+    rep = judge.report(conn, answers["dataset_id"], rubric_version=blind.HUMAN_VERSION)
     _print(rep) if args.json else _print_judge(rep)
     return 0
 
@@ -450,8 +490,23 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--rounds", type=int, default=judge.DEFAULT_ROUNDS, help="orders per task")
     sp.add_argument("--include-flagged", action="store_true")
     sp.add_argument("--report-only", action="store_true", help="summarize stored judgments")
+    sp.add_argument(
+        "--human", action="store_true", help="summarize the author's blind answers (no LLM calls)"
+    )
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(func=cmd_judge)
+
+    sp = sub.add_parser("blind-export", help="write an HTML page to compare conditions blind")
+    sp.add_argument("--dataset")
+    sp.add_argument("--conditions", help="comma-separated (default: all with generations)")
+    sp.add_argument("--include-flagged", action="store_true")
+    sp.add_argument("--out", help="default: <repo>/evaluations/blind-<dataset>.html")
+    sp.set_defaults(func=cmd_blind_export)
+
+    sp = sub.add_parser("blind-import", help="store answers saved from the blind page")
+    sp.add_argument("file")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(func=cmd_blind_import)
 
     sp = sub.add_parser("status", help="show what the database holds")
     sp.set_defaults(func=cmd_status)

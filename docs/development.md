@@ -23,7 +23,9 @@ learning/                  Python CLI（bw）・学習・評価
     profile.py             文体プロファイル（時期・全体・クラスタのルールと根拠）
     search.py              学習用記事の検索（文字 bigram の BM25）
     generate.py            参考記事の選択、プロンプト組み立て、条件ごとの生成
-    leaks.py               参考記事の事実が出力に混ざっていないかの検出
+    leaks.py               参考記事の事実の伏せ字と、出力に混ざっていないかの検出
+    judge.py               条件名を隠した LLM による採点と集計
+    blind.py               本人のブラインド比較（HTML の書き出し、回答の取り込み）
   tests/                   pytest
 packages/schema/           JSON Schema（Python と TypeScript の共通契約）
 tests/fixtures/            架空のテストデータとその生成スクリプト

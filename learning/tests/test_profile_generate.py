@@ -71,15 +71,13 @@ def test_profile_layers_and_evidence(with_profile):
     assert splits == {"train"}
 
 
-def test_new_profile_retires_the_old_one_unless_draft(with_profile):
+def test_new_profile_is_a_draft_while_one_is_active(with_profile):
     first = profile.load(with_profile)
     second = profile.build(with_profile, None, min_chars=100)
-    assert second["version"] == 2 and second["status"] == "active"
-    assert profile.load(with_profile, first["id"])["status"] == "retired"
-    draft = profile.build(with_profile, None, min_chars=100, draft=True)
-    assert draft["status"] == "draft"
-    assert profile.load(with_profile)["id"] == second["id"]
-    assert all(r["source"] == "stats" for r in draft["rules"])
+    assert second["version"] == 2 and second["status"] == "draft"
+    assert profile.load(with_profile, first["id"])["status"] == "active"
+    assert profile.load(with_profile)["id"] == first["id"]
+    assert all(r["source"] == "stats" for r in second["rules"])
 
 
 def test_render_uses_current_era_and_cluster(with_profile):

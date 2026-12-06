@@ -19,7 +19,14 @@ import statistics
 from dataclasses import dataclass, field
 
 from . import llm
-from .evaluation import _finish_job, _start_job, _tasks, brief_prompt, latest_dataset
+from .evaluation import (
+    _finish_job,
+    _start_job,
+    _tasks,
+    brief_prompt,
+    latest_dataset,
+    latest_generations,
+)
 from .ids import now, sha256, ulid
 
 RUBRIC_VERSION = "judge-1"
@@ -94,15 +101,6 @@ class JudgeResult:
         return self.__dict__
 
 
-def _latest_generations(conn: sqlite3.Connection, task_id: str) -> dict[str, sqlite3.Row]:
-    rows = conn.execute(
-        "SELECT id, condition, output FROM generation_runs WHERE target_type = 'eval_task'"
-        " AND target_id = ? ORDER BY created_at, id",
-        (task_id,),
-    ).fetchall()
-    return {r["condition"]: r for r in rows}  # the newest per condition wins
-
-
 def order_for(task_id: str, round_no: int, conditions: list[str]) -> list[str]:
     """A shuffled order, fixed per task and round; round 2 reverses round 1 when possible."""
     base = sorted(conditions)
@@ -138,70 +136,95 @@ def run(
     result = JudgeResult(dataset_id=dataset_id)
     job_id = _start_job(conn, "judge", {"dataset_id": dataset_id, "rounds": rounds})
     for task in _tasks(conn, dataset_id, include_flagged):
-        gens = _latest_generations(conn, task["id"])
+        gens = latest_generations(conn, task["id"])
         conds = conditions or sorted(gens)
         if len(conds) < 2 or any(c not in gens for c in conds):
             result.incomplete += 1
             continue
-        original = conn.execute(
-            "SELECT title, normalized_body FROM source_articles WHERE id = ?",
-            (task["article_id"],),
-        ).fetchone()
-        brief = json.loads(task["brief"])
-        for round_no in range(rounds):
-            order = order_for(task["id"], round_no, conds)
-            cands = [
-                {"label": LABELS[i], "condition": c, "generation_id": gens[c]["id"]}
-                for i, c in enumerate(order)
-            ]
-            req = llm.LLMRequest(
-                purpose="judge",
-                prompt_version=RUBRIC_VERSION,
-                system=JUDGE_SYSTEM,
-                user=build_prompt(
-                    original, brief, [(c["label"], gens[c["condition"]]["output"]) for c in cands]
-                ),
-                json_schema=JUDGE_SCHEMA,
-                max_tokens=8000,
-                metadata={"labels": [c["label"] for c in cands]},
-            )
-            input_hash = req.request_hash(provider.model)
-            if conn.execute(
-                "SELECT 1 FROM judgments WHERE task_id = ? AND round = ? AND input_hash = ?",
-                (task["id"], round_no, input_hash),
-            ).fetchone():
-                result.skipped += 1
-                continue
-            if max_calls is not None and result.calls >= max_calls:
-                break
-            try:
-                result.calls += 1
-                call_id, resp = llm.call(conn, provider, req)
-                out = _map_labels(resp.json(), cands)
-                with conn:
-                    conn.execute(
-                        "INSERT INTO judgments (id, dataset_id, task_id, round, rubric_version,"
-                        " model, input_hash, candidates, output, llm_call_id, created_at)"
-                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        (
-                            ulid("jdg"),
-                            dataset_id,
-                            task["id"],
-                            round_no,
-                            RUBRIC_VERSION,
-                            resp.model,
-                            input_hash,
-                            json.dumps(cands),
-                            json.dumps(out, ensure_ascii=False),
-                            call_id,
-                            now(),
-                        ),
-                    )
-                result.done += 1
-            except (llm.LLMError, json.JSONDecodeError, KeyError, ValueError) as exc:
-                result.failed.append({"item": f"{task['id']}#{round_no}", "error": repr(exc)})
+        judge_task(conn, provider, task, {c: gens[c] for c in conds}, rounds, result, max_calls)
     _finish_job(conn, job_id, result)
     return result
+
+
+def judge_task(
+    conn: sqlite3.Connection,
+    provider: llm.Provider,
+    task: sqlite3.Row,
+    gens: dict[str, sqlite3.Row],
+    rounds: int,
+    result: JudgeResult,
+    max_calls: int | None = None,
+    rubric_version: str = RUBRIC_VERSION,
+) -> list[dict]:
+    """Judge one task's candidates (name -> generation row) in `rounds` orders.
+
+    Returns the outputs of the rounds that are stored, made now or before. The prompt is the
+    same whatever `rubric_version` the rows are stored under; another value keeps them apart
+    from the condition comparison (Phase 3 profile comparisons use one).
+    """
+    original = conn.execute(
+        "SELECT title, normalized_body FROM source_articles WHERE id = ?",
+        (task["article_id"],),
+    ).fetchone()
+    brief = json.loads(task["brief"])
+    outs = []
+    for round_no in range(rounds):
+        order = order_for(task["id"], round_no, sorted(gens))
+        cands = [
+            {"label": LABELS[i], "condition": c, "generation_id": gens[c]["id"]}
+            for i, c in enumerate(order)
+        ]
+        req = llm.LLMRequest(
+            purpose="judge",
+            prompt_version=RUBRIC_VERSION,
+            system=JUDGE_SYSTEM,
+            user=build_prompt(
+                original, brief, [(c["label"], gens[c["condition"]]["output"]) for c in cands]
+            ),
+            json_schema=JUDGE_SCHEMA,
+            max_tokens=8000,
+            metadata={"labels": [c["label"] for c in cands]},
+        )
+        input_hash = req.request_hash(provider.model)
+        stored = conn.execute(
+            "SELECT output FROM judgments WHERE task_id = ? AND round = ? AND input_hash = ?"
+            " AND rubric_version = ?",
+            (task["id"], round_no, input_hash, rubric_version),
+        ).fetchone()
+        if stored:
+            result.skipped += 1
+            outs.append(json.loads(stored["output"]))
+            continue
+        if max_calls is not None and result.calls >= max_calls:
+            break
+        try:
+            result.calls += 1
+            call_id, resp = llm.call(conn, provider, req)
+            out = _map_labels(resp.json(), cands)
+            with conn:
+                conn.execute(
+                    "INSERT INTO judgments (id, dataset_id, task_id, round, rubric_version,"
+                    " model, input_hash, candidates, output, llm_call_id, created_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        ulid("jdg"),
+                        task["dataset_id"],
+                        task["id"],
+                        round_no,
+                        rubric_version,
+                        resp.model,
+                        input_hash,
+                        json.dumps(cands),
+                        json.dumps(out, ensure_ascii=False),
+                        call_id,
+                        now(),
+                    ),
+                )
+            result.done += 1
+            outs.append(out)
+        except (llm.LLMError, json.JSONDecodeError, KeyError, ValueError) as exc:
+            result.failed.append({"item": f"{task['id']}#{round_no}", "error": repr(exc)})
+    return outs
 
 
 def _map_labels(out: dict, cands: list[dict]) -> dict:

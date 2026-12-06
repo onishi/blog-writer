@@ -243,6 +243,32 @@ def latest_dataset(conn: sqlite3.Connection) -> str:
     return row[0]
 
 
+def latest_generations(
+    conn: sqlite3.Connection, task_id: str, profile_id: str | None = None
+) -> dict[str, sqlite3.Row]:
+    """The newest generation per condition for an eval task.
+
+    A run made with a profile counts only if it used `profile_id`, by default the active
+    profile: generations of a draft under comparison never stand in for the live conditions.
+    With no active profile, the newest run counts whatever its profile.
+    """
+    if profile_id is None:
+        row = conn.execute(
+            "SELECT id FROM style_profiles WHERE status = 'active' ORDER BY version DESC LIMIT 1"
+        ).fetchone()
+        profile_id = row[0] if row else None
+    rows = conn.execute(
+        "SELECT * FROM generation_runs WHERE target_type = 'eval_task' AND target_id = ?"
+        " ORDER BY created_at, id",
+        (task_id,),
+    ).fetchall()
+    return {
+        r["condition"]: r
+        for r in rows
+        if profile_id is None or r["profile_version"] in (None, profile_id)
+    }
+
+
 def _tasks(conn: sqlite3.Connection, dataset_id: str, include_flagged: bool) -> list:
     sql = "SELECT * FROM eval_tasks WHERE dataset_id = ?"
     if not include_flagged:
@@ -367,13 +393,7 @@ def evaluate(
         ref = features.extract(json.loads(art["segments"]))
         brief = json.loads(task["brief"])
         entry = {"task_id": task["id"], "article_id": art["id"], "conditions": {}}
-        gens = conn.execute(
-            "SELECT condition, output, model, prompt_version, references_json, created_at"
-            " FROM generation_runs"
-            " WHERE target_type = 'eval_task' AND target_id = ? ORDER BY created_at",
-            (task["id"],),
-        ).fetchall()
-        latest = {g["condition"]: g for g in gens}  # newest run per condition
+        latest = latest_generations(conn, task["id"])
         for cond, g in latest.items():
             gen = features.extract(markdown_to_segments(g["output"]))
             entry["conditions"][cond] = features.distance(gen, ref)

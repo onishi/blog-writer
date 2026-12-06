@@ -17,6 +17,7 @@ from . import (
     cluster,
     db,
     evaluation,
+    experiment,
     generate,
     importer,
     judge,
@@ -227,6 +228,116 @@ def cmd_build_profile(args, conn) -> int:
 def cmd_profile(args, conn) -> int:
     prof = profile.load(conn, args.id)
     _print(prof) if args.json else _print_profile(prof, args.verbose)
+    return 0
+
+
+def cmd_profiles(args, conn) -> int:
+    h = profile.history(conn)
+    if args.json:
+        _print({**h, "comparisons": experiment.comparisons(conn)})
+        return 0
+    print("version  status   rules  id                              parent / note")
+    for p in h["profiles"]:
+        extra = p["params"].get("derived_from") and f"derived from {p['params']['derived_from']}"
+        print(
+            f"{p['version']:>7}  {p['status']:<7}  {p['rules']:>5}  {p['id']:<30}  "
+            f"{extra or p['parent_id'] or ''}"
+        )
+    comps = experiment.comparisons(conn)
+    if comps:
+        print("\ncomparisons (candidate vs baseline):")
+        for c in comps:
+            m = c["metrics"]["pooled"]
+            win = "-" if m["win"] is None else f"{m['win']:.0%}"
+            print(
+                f"  {c['created_at'][:16]}  {c['candidate_id']} vs {c['baseline_id']}:"
+                f" {c['verdict']}  (judge prefers candidate {win}, tasks {m['tasks']})"
+            )
+    if h["events"]:
+        print("\nstatus changes:")
+        for e in h["events"]:
+            print(
+                f"  {e['created_at'][:16]}  {e['action']:<8} {e['profile_id']}"
+                f"  {e['from_status'] or '-'} -> {e['to_status']}"
+                + (f"  ({e['note']})" if e["note"] else "")
+            )
+    return 0
+
+
+def cmd_derive_profile(args, conn) -> int:
+    add = [
+        {
+            "text": text,
+            "scope": args.scope,
+            "layer": "cluster" if args.scope.startswith("cluster:") else "global",
+        }
+        for text in args.add
+    ]
+    prof = profile.derive(conn, args.source, drop=args.drop, add=add, note=args.note or "")
+    print(
+        json.dumps(
+            {
+                "id": prof["id"],
+                "version": prof["version"],
+                "status": prof["status"],
+                "rules": len(prof["rules"]),
+            },
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
+def _print_comparison(c: experiment.Comparison) -> None:
+    print(f"comparison {c.id}: {c.candidate_id} (candidate) vs {c.baseline_id} (active)")
+    print(
+        "set               split       tasks  dist cand  dist base  closer  judge win"
+        "  overall c/b  fabric. c/b"
+    )
+
+    def line(name, split, m):
+        f = lambda v, p=3: "-" if v is None else f"{v:.{p}f}"  # noqa: E731
+        win = "-" if m["win"] is None else f"{m['win']:.0%}"
+        closer = "-" if m["closer_share"] is None else f"{m['closer_share']:.0%}"
+        print(
+            f"{name[:16]:<16}  {split:<10}  {m['tasks']:>5}  {f(m['distance']['candidate']):>9}"
+            f"  {f(m['distance']['baseline']):>9}  {closer:>6}  {win:>9}"
+            f"  {f(m['overall']['candidate'], 2)}/{f(m['overall']['baseline'], 2)}"
+            f"    {f(m['fabricated']['candidate'], 2)}/{f(m['fabricated']['baseline'], 2)}"
+        )
+
+    for ds, m in c.metrics["datasets"].items():
+        line(ds, m["split"], m)
+    line("pooled", "", c.metrics["pooled"])
+    print(f"verdict: {c.verdict}")
+    for r in c.reasons:
+        print(f"  - {r}")
+    if c.staged:
+        print(f"{c.candidate_id} is staged; `bw promote {c.candidate_id}` makes it active")
+
+
+def cmd_compare_profiles(args, conn) -> int:
+    c = experiment.compare(
+        conn,
+        _provider(args),
+        args.candidate,
+        baseline_id=args.baseline,
+        datasets=args.dataset or None,
+        rounds=args.rounds,
+        budget=args.budget,
+        max_calls=args.max_calls,
+    )
+    _print(c.as_dict()) if args.json else _print_comparison(c)
+    return 1 if c.failed else 0
+
+
+def cmd_promote(args, conn) -> int:
+    print(json.dumps(experiment.promote(conn, args.candidate), ensure_ascii=False))
+    return 0
+
+
+def cmd_rollback(args, conn) -> int:
+    print(json.dumps(experiment.rollback(conn, note=args.note or ""), ensure_ascii=False))
     return 0
 
 
@@ -552,7 +663,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--cluster-run", help="cluster run to use (default: the latest)")
     sp.add_argument("--min-chars", type=int, default=style.DEFAULT_MIN_CHARS)
     sp.add_argument("--stats-only", action="store_true", help="skip LLM-read rules")
-    sp.add_argument("--draft", action="store_true", help="keep the current profile active")
+    sp.add_argument(
+        "--draft",
+        action="store_true",
+        help="keep it a draft even when no profile is active (later builds always are)",
+    )
     sp.add_argument("--verbose", "-v", action="store_true", help="all eras and evidence")
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(func=cmd_build_profile)
@@ -562,6 +677,42 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--verbose", "-v", action="store_true", help="all eras and evidence")
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(func=cmd_profile)
+
+    sp = sub.add_parser("profiles", help="profile versions, comparisons and status changes")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(func=cmd_profiles)
+
+    sp = sub.add_parser("derive-profile", help="a draft copy of a profile with rules changed")
+    sp.add_argument("--source", help="profile to copy (default: the active one)")
+    sp.add_argument("--drop", action="append", default=[], metavar="RULE", help="rule id")
+    sp.add_argument("--add", action="append", default=[], metavar="TEXT", help="a new rule")
+    sp.add_argument(
+        "--scope", default="body", help="for --add: body, structure, title or cluster:N"
+    )
+    sp.add_argument("--note", help="why: kept in the status history")
+    sp.set_defaults(func=cmd_derive_profile)
+
+    sp = sub.add_parser(
+        "compare-profiles", help="a draft vs the active profile on the eval sets; stages it"
+    )
+    llm_opts(sp)
+    sp.add_argument("candidate", help="profile id")
+    sp.add_argument("--baseline", help="default: the active profile")
+    sp.add_argument(
+        "--dataset", action="append", help="default: newest validation and train-loo sets"
+    )
+    sp.add_argument("--rounds", type=int, default=judge.DEFAULT_ROUNDS)
+    sp.add_argument("--budget", type=int, default=generate.DEFAULT_BUDGET)
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(func=cmd_compare_profiles)
+
+    sp = sub.add_parser("promote", help="make a staged profile active (refuses a worse one)")
+    sp.add_argument("candidate")
+    sp.set_defaults(func=cmd_promote)
+
+    sp = sub.add_parser("rollback", help="restore the profile the active one replaced")
+    sp.add_argument("--note")
+    sp.set_defaults(func=cmd_rollback)
 
     sp = sub.add_parser("search", help="search learning articles by theme")
     sp.add_argument("query")

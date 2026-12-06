@@ -355,3 +355,67 @@ def test_judge_rejects_answers_with_wrong_labels():
     assert judge._map_labels(good, cands)["ranking"] == ["y", "x"]
     with pytest.raises(ValueError):
         judge._map_labels({**good, "ranking": ["A"]}, cands)
+
+
+def test_blind_export_and_import(with_profile, tmp_path):
+    from bw import blind, cli, judge
+
+    provider = llm.FakeProvider()
+    evaluation.make_eval_tasks(with_profile, provider)
+    evaluation.run_baseline(with_profile, provider)
+    for cond in generate.CONDITIONS:
+        generate.run(with_profile, provider, condition=cond)
+
+    page, n = blind.export(with_profile)
+    assert n > 0 and page.startswith("<!DOCTYPE html>")
+    # the page names generations, never conditions
+    assert not any(c in page for c in ("plain_llm", "rag_only", "profile_rag"))
+    data = blind.collect(with_profile)
+    assert "</script" not in json.dumps(data).replace("</", "<\\/")
+
+    # answer the first task: candidates in reverse label order, B marked as fabricated
+    t = data["tasks"][0]
+    ranking = [c["generation_id"] for c in reversed(t["candidates"])]
+    answers = {
+        "version": blind.HUMAN_VERSION,
+        "dataset_id": data["dataset_id"],
+        "answers": [
+            {
+                "task_id": t["task_id"],
+                "ranking": ranking,
+                "labels": {c["generation_id"]: c["label"] for c in t["candidates"]},
+                "fabricated": [t["candidates"][1]["generation_id"]],
+                "notes": {ranking[0]: "いちばん自分っぽい"},
+            }
+        ],
+    }
+    assert blind.import_answers(with_profile, answers)["stored"] == 1
+    assert blind.import_answers(with_profile, answers)["skipped"] == 1  # same file again
+    rep = judge.report(with_profile, rubric_version=blind.HUMAN_VERSION)
+    assert rep["judgments"] == 1 and rep["models"] == ["human"]
+    assert sum(s["fabricated"] for s in rep["summary"].values()) == 1
+    assert all("overall" not in s for s in rep["summary"].values())  # ranks, no scores
+    # the LLM report does not mix in the author's answers
+    assert judge.report(with_profile, store=False)["judgments"] == 0
+
+    bad = json.loads(json.dumps(answers))
+    bad["answers"][0]["ranking"][0] = "gen_unknown"
+    with pytest.raises(ValueError, match="does not have"):
+        blind.import_answers(with_profile, bad)
+
+    path = tmp_path / "answers.json"
+    path.write_text(json.dumps(answers), encoding="utf-8")
+    out = tmp_path / "blind.html"
+    assert (
+        cli.cmd_blind_export(
+            cli.build_parser().parse_args(["blind-export", "--out", str(out)]), with_profile
+        )
+        == 0
+    )
+    assert out.exists()
+    assert (
+        cli.cmd_blind_import(
+            cli.build_parser().parse_args(["blind-import", str(path)]), with_profile
+        )
+        == 0
+    )

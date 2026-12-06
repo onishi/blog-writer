@@ -15,9 +15,9 @@ import json
 import random
 import sqlite3
 
-from .evaluation import _tasks, brief_prompt, latest_dataset
+from .evaluation import _tasks, brief_prompt, latest_dataset, latest_generations
 from .ids import now, sha256, ulid
-from .judge import LABELS, _latest_generations
+from .judge import LABELS
 
 HUMAN_VERSION = "human-1"
 
@@ -37,7 +37,7 @@ def collect(
     dataset_id = dataset_id or latest_dataset(conn)
     tasks = []
     for task in _tasks(conn, dataset_id, include_flagged):
-        gens = _latest_generations(conn, task["id"])
+        gens = latest_generations(conn, task["id"])
         conds = conditions or sorted(gens)
         if len(conds) < 2 or any(c not in gens for c in conds):
             continue

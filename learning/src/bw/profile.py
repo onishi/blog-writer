@@ -442,9 +442,10 @@ def build(
         "min_chars": min_chars,
         "articles": len(arts),
     }
+    # Only the first profile goes live at once. Later ones start as drafts and replace the
+    # active profile only through a comparison and `promote` (Phase 3, ADR 0008).
+    status = "draft" if draft or active_id(conn) else "active"
     with conn:
-        if not draft:
-            conn.execute("UPDATE style_profiles SET status = 'retired' WHERE status = 'active'")
         conn.execute(
             "INSERT INTO style_profiles (id, version, parent_id, status, cluster_run_id, body,"
             " params, llm_call_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -452,7 +453,7 @@ def build(
                 profile_id,
                 version,
                 prev["id"] if prev else None,
-                "draft" if draft else "active",
+                status,
                 cluster_run_id,
                 json.dumps(body, ensure_ascii=False),
                 json.dumps(params),
@@ -479,7 +480,143 @@ def build(
                     ts,
                 ),
             )
+        record_event(conn, profile_id, "build", None, status)
     return load(conn, profile_id)
+
+
+# -- lifecycle -------------------------------------------------------------------
+
+
+def active_id(conn: sqlite3.Connection) -> str | None:
+    row = conn.execute(
+        "SELECT id FROM style_profiles WHERE status = 'active' ORDER BY version DESC LIMIT 1"
+    ).fetchone()
+    return row[0] if row else None
+
+
+def record_event(
+    conn: sqlite3.Connection,
+    profile_id: str,
+    action: str,
+    from_status: str | None,
+    to_status: str,
+    comparison_id: str | None = None,
+    replaced_id: str | None = None,
+    note: str = "",
+) -> None:
+    """Log a status change. Call inside the transaction that makes the change."""
+    conn.execute(
+        "INSERT INTO profile_events (id, profile_id, action, from_status, to_status,"
+        " comparison_id, replaced_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            ulid("pev"),
+            profile_id,
+            action,
+            from_status,
+            to_status,
+            comparison_id,
+            replaced_id,
+            note,
+            now(),
+        ),
+    )
+
+
+def derive(
+    conn: sqlite3.Connection,
+    source_id: str | None = None,
+    drop: list[str] | None = None,
+    add: list[dict] | None = None,
+    note: str = "",
+) -> dict:
+    """A draft copy of a profile with rules dropped or added: an improvement candidate.
+
+    `drop` names rule ids of the source. `add` holds {text, scope='body', layer='global',
+    era=None}; added rules carry `source='manual'` and no evidence.
+    """
+    src = load(conn, source_id)
+    drop = set(drop or [])
+    unknown = drop - {r["id"] for r in src["rules"]}
+    if unknown:
+        raise ValueError(f"profile {src['id']} has no active rules {sorted(unknown)}")
+    if not drop and not add:
+        raise ValueError("nothing to change: give rules to drop or add")
+    row = conn.execute("SELECT * FROM style_profiles WHERE id = ?", (src["id"],)).fetchone()
+    top = conn.execute("SELECT MAX(version) FROM style_profiles").fetchone()[0]
+    profile_id = ulid("prof")
+    ts = now()
+    params = {
+        **json.loads(row["params"]),
+        "derived_from": src["id"],
+        "dropped": sorted(drop),
+        "added": len(add or []),
+    }
+    kept = [r for r in src["rules"] if r["id"] not in drop]
+    new = [
+        {
+            "layer": a.get("layer", "global"),
+            "scope": a.get("scope", "body"),
+            "era": a.get("era"),
+            "text": a["text"],
+            "source": "manual",
+            "confidence": a.get("confidence", "medium"),
+            "evidence": [],
+        }
+        for a in add or []
+    ]
+    with conn:
+        conn.execute(
+            "INSERT INTO style_profiles (id, version, parent_id, status, cluster_run_id, body,"
+            " params, llm_call_id, created_at) VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, ?)",
+            (
+                profile_id,
+                top + 1,
+                src["id"],
+                row["cluster_run_id"],
+                row["body"],
+                json.dumps(params),
+                row["llm_call_id"],
+                ts,
+            ),
+        )
+        for r in [*kept, *new]:
+            conn.execute(
+                "INSERT INTO style_rules (id, profile_id, layer, scope, era, text, source,"
+                " confidence, evidence, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    ulid("rule"),
+                    profile_id,
+                    r["layer"],
+                    r["scope"],
+                    r["era"],
+                    r["text"],
+                    r["source"],
+                    r["confidence"],
+                    json.dumps(r["evidence"], ensure_ascii=False),
+                    ts,
+                    ts,
+                ),
+            )
+        record_event(conn, profile_id, "derive", None, "draft", note=note)
+    return load(conn, profile_id)
+
+
+def history(conn: sqlite3.Connection) -> dict:
+    """Every profile with its status, and the status changes, oldest first."""
+    profiles = [
+        {**dict(r), "params": json.loads(r["params"])}
+        for r in conn.execute(
+            "SELECT p.id, p.version, p.parent_id, p.status, p.params, p.created_at,"
+            " (SELECT COUNT(*) FROM style_rules s WHERE s.profile_id = p.id"
+            "  AND s.status = 'active') AS rules"
+            " FROM style_profiles p ORDER BY p.version"
+        )
+    ]
+    events = [
+        dict(r) for r in conn.execute("SELECT * FROM profile_events ORDER BY created_at, rowid")
+    ]
+    return {"profiles": profiles, "events": events}
 
 
 # -- read ----------------------------------------------------------------------
@@ -550,7 +687,7 @@ def _mode_lines(prof: dict, c: dict, rules: list[dict]) -> list[str]:
     lines += [
         f"- {r['text']}"
         for r in rules
-        if r["scope"] == f"cluster:{c['index']}" and r["source"] == "llm"
+        if r["scope"] == f"cluster:{c['index']}" and r["source"] in ("llm", "manual")
     ]
     return lines
 

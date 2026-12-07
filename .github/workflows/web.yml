@@ -1,0 +1,26 @@
+name: web
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit -p .
+      # Workers runtime, D1 and R2 run locally (Miniflare): no Cloudflare account in CI
+      - run: npx vitest run
+      - name: bundles
+        run: npx wrangler deploy --dry-run --outdir dist

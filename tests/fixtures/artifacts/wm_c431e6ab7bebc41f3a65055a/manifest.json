@@ -1,0 +1,98 @@
+{
+ "artifact_id": "wm_c431e6ab7bebc41f3a65055a",
+ "created_at": "2026-12-07T11:05:11+00:00",
+ "dataset": {
+  "articles": 15,
+  "held_out_excluded": 20,
+  "split_version": "split-1:seed=20260101:ratios=0.6/0.2/0.2"
+ },
+ "embedding": {
+  "dimensions": null,
+  "kind": "none",
+  "model": null,
+  "preprocessing": null
+ },
+ "feedback": {
+  "cursor": null
+ },
+ "files": {
+  "corpus/articles.jsonl": {
+   "bytes": 28064,
+   "records": 15,
+   "sha256": "23e078da3ca52605a7a7cc59f10bbe6bfa37419238cbd5ef8beddc5b5a156e16"
+  },
+  "corpus/chunks.jsonl": {
+   "bytes": 27161,
+   "records": 25,
+   "sha256": "57dbf3d594a94438260a63d32846f12e0e9533119d0db4d1ccccf107fbb7b3e4"
+  },
+  "evaluation.json": {
+   "bytes": 157,
+   "records": 1,
+   "sha256": "fed7e250cce67bc57a4f7618a4c16025df641bede5c37bd89da53d50d24c1c46"
+  },
+  "examples/negative.jsonl": {
+   "bytes": 0,
+   "records": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "examples/positive.jsonl": {
+   "bytes": 1360,
+   "records": 10,
+   "sha256": "9bd73ca1efee32c542ea97f704a406449cd1e6946720cbb3dcfbbe268518e84d"
+  },
+  "features/articles.jsonl": {
+   "bytes": 14431,
+   "records": 15,
+   "sha256": "57d38378500384bc28b19750ea082c89e98664873ce28ee7800243bd088b7d46"
+  },
+  "preferences.jsonl": {
+   "bytes": 0,
+   "records": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "profiles/clusters.json": {
+   "bytes": 8630,
+   "records": 1,
+   "sha256": "c28017f892ef4b747808bbc80f17890a703a7afebda6df892de98c36adf1ed55"
+  },
+  "profiles/global.json": {
+   "bytes": 2902,
+   "records": 1,
+   "sha256": "a69cd7fb800d56f7d89d1fd3058d0086e0cb1fb18517e5bc13a8d317f800f95b"
+  },
+  "profiles/structure.json": {
+   "bytes": 893,
+   "records": 1,
+   "sha256": "2dcb9f396260286e08eaed241cab1a74c2f9bffd2c8467a7b7dd1e58df84ff56"
+  },
+  "profiles/title.json": {
+   "bytes": 1034,
+   "records": 1,
+   "sha256": "18edd1894a911a6f74636a19aefdf27070001486eed514ca7b6a8b8844b9a6e6"
+  }
+ },
+ "index": {
+  "chunker": "chunk-1",
+  "kind": "bm25-char-bigram"
+ },
+ "models": {
+  "profile": "fake-model"
+ },
+ "parent_id": null,
+ "profile": {
+  "cluster_run_id": "clu_01M982VNYN9K05WTQ83STENX42",
+  "id": "prof_01M982VNYQTE94VC1593SN4S70",
+  "version": 1
+ },
+ "schema_version": "artifact-2",
+ "versions": {
+  "chunker": "chunk-1",
+  "features": "feat-1",
+  "generate": "generate-2",
+  "normalizer": "norm-2",
+  "profile_prompt": "profile-1",
+  "references": "refs-2",
+  "render": "render-3"
+ }
+}

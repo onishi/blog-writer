@@ -1,0 +1,48 @@
+{
+ "profile_id": "prof_01M982VNZ0AJPP2VZ2ECHEQ1E2",
+ "recent_titles": [
+  "引っ越しの話",
+  "SQLiteの使い道の話",
+  "コーヒーの淹れ方の話",
+  "登山の話",
+  "キャンプの話",
+  "映画館の話",
+  "写経の話",
+  "料理の作り置きの話",
+  "断捨離の話",
+  "銭湯の話",
+  "年末の振り返りの話",
+  "模様替えの話"
+ ],
+ "rules": [
+  {
+   "confidence": "medium",
+   "era": "2016-2021",
+   "evidence": {
+    "ascii_share": 0.06666666666666667,
+    "bracket_share": 0.0,
+    "digit_share": 0.0,
+    "exclaim_share": 0.0,
+    "len_median": 6,
+    "n": 15,
+    "question_share": 0.0
+   },
+   "id": "rule_01M982VNZ1B5E2RPWK7QFMPS0Z",
+   "layer": "global",
+   "scope": "title",
+   "source": "stats",
+   "text": "タイトルは中央値 6 字"
+  }
+ ],
+ "schema_version": "artifact-2",
+ "scope": "title",
+ "summary": {
+  "ascii_share": 0.06666666666666667,
+  "bracket_share": 0.0,
+  "digit_share": 0.0,
+  "exclaim_share": 0.0,
+  "len_median": 6,
+  "n": 15,
+  "question_share": 0.0
+ }
+}

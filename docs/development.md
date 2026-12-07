@@ -31,6 +31,7 @@ learning/                  Python CLI（bw）・学習・評価
     artifact.py            成果物の書き出し（export）と検証（verify）
     jsonschema.py          JSON Schema の部分集合の検証器（標準ライブラリだけ）
   tests/                   pytest
+apps/web/                  執筆サービス（Cloudflare Workers、Hono。D1・R2）
 packages/schema/           JSON Schema（Python と TypeScript の共通契約）
 packages/artifact-loader/  成果物の読み込みと検証（Node、依存なし。`node verify.mjs <dir>`）
 packages/writing-engine/   成果物から生成プロンプトを組み立てる（TypeScript、依存なし。ADR 0010）
@@ -39,7 +40,7 @@ datasets/ models/ evaluations/   実データ（Git 管理外）
 docs/                      仕様・計画・ADR・報告
 ```
 
-`apps/web/` は Phase 5 で追加する。Node は 22.18 以上（TypeScript をそのまま実行するため。CI は 24）。
+`apps/web/` は執筆サービス（Hono / Workers / D1 / R2）。`npm test` は Workers の実行環境を手元で動かして試す（ADR 0011）。Node は 22.18 以上（TypeScript をそのまま実行するため。CI は 24）。
 
 ## セットアップとテスト
 

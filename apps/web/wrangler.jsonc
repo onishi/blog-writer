@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "blog-writer",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false,
+  // node:crypto for artifact hashes (packages/artifact-loader/core.mjs)
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "blog-writer",
+      // replaced with the real id when the database is created (Phase 5-A deploy)
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [{ "binding": "ARTIFACTS", "bucket_name": "blog-writer-artifacts" }],
+  "vars": {
+    // "access": every request needs a Cloudflare Access token (default).
+    // "local": no login, only for requests to localhost (wrangler dev); set in .dev.vars.
+    "AUTH_MODE": "access",
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": ""
+  }
+}

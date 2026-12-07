@@ -2,7 +2,7 @@
 
 自分の過去のブログ記事から文体と編集方針を学び、自分らしい文章を書く手伝いをするツールです。記事を代わりに書く AI ではなく、「自分の文章を書く能力」を持つ AI を育てることを目指しています。
 
-> **現在の状態：Phase 5（執筆サービス）に着手。生成ロジックの移植まで**
+> **現在の状態：Phase 5（執筆サービス）の途中。成果物の登録・切り替えの API まで（手元で動作。Cloudflare には未配置）**
 > 使えるのはローカルの CLI だけです。はてなブログの記事から文体プロファイルを作り、自分の依頼で記事を書かせ、通常の LLM や過去記事だけの場合と比べられます。プロファイルの改善案は比べてから有効にし、学習の結果を検証できる成果物として書き出せます。執筆画面はまだありません。今後の予定は [docs/ROADMAP.md](docs/ROADMAP.md) を見てください。
 
 ## できること（Phase 4 まで）
@@ -280,6 +280,30 @@ node packages/writing-engine/check-cases.ts models/wm_<ID> evaluations/prompt-ca
 - 比べるのは参考記事・選んだモード・プロンプトの全文です。1 文字でも違えば失敗になり、最初の違いを表示します。
 - 詳しくは [docs/adr/0010-writing-engine.md](docs/adr/0010-writing-engine.md) にあります。
 
+### 執筆サービスに成果物を送る（手元で試す）
+
+執筆サービス（`apps/web`、Cloudflare Workers）は、まだ Cloudflare には置いていません。手元の模擬環境で動かせます。必要なのは Node 22.18 以上と `npm` です。
+
+```sh
+cd apps/web
+npm install
+printf 'AUTH_MODE=local\n' > .dev.vars        # 手元だけ、ログインなし（localhost 宛てにしか効かない）
+npm run migrate:local
+npm run dev                                   # http://localhost:8787
+
+# 別の端末で
+export BW_SERVICE_URL=http://localhost:8787
+bw deploy                                     # 最新の成果物を送り、サービス側で検証して staged にする
+bw remote activate wm_<ID>                    # 執筆に使う版にする（本人の承認）
+bw remote rollback                            # 一つ前の版に戻す
+bw remote list
+```
+
+- 送っても、すぐには執筆に使われません。`bw remote activate` で切り替えます。検証に通らなかった版は有効にできず、今の版がそのまま残ります。
+- `POST /api/prompt` に依頼（`theme`、`key_points` など）を送ると、有効な版で組み立てたプロンプトが返ります。LLM はまだ呼びません。
+- Cloudflare に置いたあとは、Cloudflare Access でログインします。CLI は Access のサービストークンを `BW_ACCESS_CLIENT_ID`・`BW_ACCESS_CLIENT_SECRET` から読みます。詳しくは [docs/adr/0011-writing-service-registry-and-login.md](docs/adr/0011-writing-service-registry-and-login.md) にあります。
+- 手元の模擬環境のデータは `apps/web/.wrangler/` に残ります。Git には入りません。
+
 ## コマンド
 
 | コマンド | 内容 |
@@ -311,6 +335,8 @@ node packages/writing-engine/check-cases.ts models/wm_<ID> evaluations/prompt-ca
 | `bw blind-import` | ブラインド比較の回答 JSON を取り込んで集計する |
 | `bw export` | 有効なプロファイルとコーパスを成果物として書き出す |
 | `bw verify PATH` | 書き出した成果物を検証する |
+| `bw deploy [PATH]` | 成果物を執筆サービスに送り、検証して staged にする（`--url` か `BW_SERVICE_URL`） |
+| `bw remote list` / `activate ID` / `rollback` | 執筆サービス上の成果物の一覧、有効化、一つ前への切り戻し |
 | `bw prompt-cases --out FILE` | 評価タスクで Python が組み立てるプロンプトを書き出す（生成ロジックの突き合わせ用） |
 | `bw status` | 記事数、分割、評価データ、LLM の使用量、最近のジョブ |
 

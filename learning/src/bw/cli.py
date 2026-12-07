@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 from . import (
+    artifact,
     blind,
     cluster,
     db,
@@ -425,6 +426,19 @@ def cmd_eval_report(args, conn) -> int:
     return 0
 
 
+def cmd_export(args, conn) -> int:
+    out = artifact.export(conn, args.out or _repo_root() / "models")
+    print(json.dumps(out, ensure_ascii=False))
+    return 0
+
+
+def cmd_verify(args, conn) -> int:
+    report = artifact.verify(args.path)
+    ok = not report["errors"]
+    print(json.dumps({**report, "ok": ok, "errors": report["errors"][:20]}, ensure_ascii=False))
+    return 0 if ok else 1
+
+
 def cmd_search(args, conn) -> int:
     index = search.build_index(conn)
     for h in index.search(args.query, k=args.k):
@@ -813,6 +827,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--dataset")
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(func=cmd_eval_report)
+
+    sp = sub.add_parser("export", help="write the active profile and corpus as an artifact")
+    sp.add_argument("--out", help="parent directory (default: <repo>/models)")
+    sp.set_defaults(func=cmd_export)
+
+    sp = sub.add_parser("verify", help="check an exported artifact directory")
+    sp.add_argument("path")
+    sp.set_defaults(func=cmd_verify)
 
     sp = sub.add_parser("search", help="search learning articles by theme")
     sp.add_argument("query")

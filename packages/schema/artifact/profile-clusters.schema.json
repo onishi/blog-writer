@@ -1,0 +1,185 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://blog-writer.local/schema/artifact/profile-clusters.schema.json",
+  "title": "ClusterProfiles",
+  "description": "profiles/clusters.json: writing modes (style clusters) with their rules.",
+  "type": "object",
+  "$defs": {
+    "rule": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "layer": {
+          "enum": [
+            "global",
+            "cluster",
+            "article",
+            "feedback"
+          ]
+        },
+        "scope": {
+          "type": "string",
+          "pattern": "^(body|title|structure|cluster:[0-9]+)$"
+        },
+        "era": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source": {
+          "enum": [
+            "stats",
+            "llm",
+            "manual"
+          ]
+        },
+        "confidence": {
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        "evidence": {
+          "description": "llm/manual: quotes from train articles; stats: the numbers behind the rule",
+          "type": [
+            "array",
+            "object"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "article_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "quote": {
+                "type": "string"
+              },
+              "verified": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "article_id",
+              "quote",
+              "verified"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "id",
+        "layer",
+        "scope",
+        "era",
+        "text",
+        "source",
+        "confidence",
+        "evidence"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "properties": {
+    "schema_version": {
+      "const": "artifact-1"
+    },
+    "profile_id": {
+      "type": "string"
+    },
+    "cluster_run_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "clusters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "traits": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "years": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "member_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^art_[0-9a-f]+$"
+            }
+          },
+          "representative_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^art_[0-9a-f]+$"
+            }
+          },
+          "stats": {
+            "type": "object"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/rule"
+            }
+          }
+        },
+        "required": [
+          "index",
+          "name",
+          "description",
+          "traits",
+          "size",
+          "years",
+          "member_ids",
+          "representative_ids",
+          "stats",
+          "rules"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "profile_id",
+    "cluster_run_id",
+    "clusters"
+  ],
+  "additionalProperties": false
+}

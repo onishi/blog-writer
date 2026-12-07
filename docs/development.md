@@ -28,8 +28,11 @@ learning/                  Python CLI（bw）・学習・評価
     blind.py               本人のブラインド比較（HTML の書き出し、回答の取り込み）
     experiment.py          プロファイルの版の比較・昇格・ロールバック
     release.py             テスト用の記事での最終判定（唯一の読み出し口）と評価の経過
+    artifact.py            成果物の書き出し（export）と検証（verify）
+    jsonschema.py          JSON Schema の部分集合の検証器（標準ライブラリだけ）
   tests/                   pytest
 packages/schema/           JSON Schema（Python と TypeScript の共通契約）
+packages/artifact-loader/  成果物の読み込みと検証（Node、依存なし。`node verify.mjs <dir>`）
 tests/fixtures/            架空のテストデータとその生成スクリプト
 datasets/ models/ evaluations/   実データ（Git 管理外）
 docs/                      仕様・計画・ADR・報告

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://blog-writer.local/schema/artifact/example.schema.json",
+  "title": "Example",
+  "description": "One line of examples/positive.jsonl or examples/negative.jsonl.",
+  "type": "object",
+  "properties": {
+    "article_id": {
+      "type": "string",
+      "pattern": "^art_[0-9a-f]+$"
+    },
+    "kind": {
+      "enum": [
+        "positive",
+        "negative"
+      ]
+    },
+    "cluster": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "reason": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "article_id",
+    "kind",
+    "cluster",
+    "reason"
+  ],
+  "additionalProperties": false
+}

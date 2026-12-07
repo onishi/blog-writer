@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://blog-writer.local/schema/artifact/corpus-article.schema.json",
+  "title": "CorpusArticle",
+  "description": "One line of corpus/articles.jsonl: a train article the service may search and quote.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^art_[0-9a-f]+$"
+    },
+    "title": {
+      "type": "string"
+    },
+    "url": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "published_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "era": {
+      "type": "string"
+    },
+    "cluster": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "text": {
+      "type": "string"
+    },
+    "body_hash": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "url",
+    "published_at",
+    "era",
+    "cluster",
+    "tags",
+    "text",
+    "body_hash"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://blog-writer.local/schema/artifact/evaluation.schema.json",
+  "title": "ArtifactEvaluation",
+  "description": "evaluation.json: aggregate results behind this profile. No held-out article ids or text.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "artifact-1"
+    },
+    "profile_id": {
+      "type": "string"
+    },
+    "stats": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "split": {
+            "type": "string"
+          },
+          "tasks": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "distance": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "split",
+          "tasks",
+          "created_at",
+          "distance"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "judge": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "split": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "tasks": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "overall": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "first": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "split",
+          "kind",
+          "tasks",
+          "created_at",
+          "overall",
+          "first"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "comparisons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "candidate_id": {
+            "type": "string"
+          },
+          "baseline_id": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "win": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "tasks": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "candidate_id",
+          "baseline_id",
+          "verdict",
+          "created_at",
+          "win",
+          "tasks"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "release_checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "passed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "created_at",
+          "passed"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "profile_id",
+    "stats",
+    "judge",
+    "comparisons",
+    "release_checks"
+  ],
+  "additionalProperties": false
+}

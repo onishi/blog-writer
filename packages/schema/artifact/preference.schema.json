@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://blog-writer.local/schema/artifact/preference.schema.json",
+  "title": "Preference",
+  "description": "One line of preferences.jsonl: an approved editing preference (Phase 7; empty until then).",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "text": {
+      "type": "string"
+    },
+    "source_event_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "id",
+    "created_at",
+    "kind",
+    "text",
+    "source_event_ids"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,10 @@
+{
+  "name": "@blog-writer/artifact-loader",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Load and verify writing-model artifacts (no dependencies).",
+  "type": "module",
+  "exports": "./loader.mjs",
+  "bin": { "bw-verify": "./verify.mjs" },
+  "engines": { "node": ">=20" }
+}

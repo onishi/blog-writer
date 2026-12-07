@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://blog-writer.local/schema/artifact/corpus-chunk.schema.json",
+  "title": "CorpusChunk",
+  "description": "One line of corpus/chunks.jsonl: a span of an article's text, the unit of search.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^chk_[0-9a-f]+$"
+    },
+    "article_id": {
+      "type": "string",
+      "pattern": "^art_[0-9a-f]+$"
+    },
+    "index": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "start": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "end": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "chunker": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "article_id",
+    "index",
+    "start",
+    "end",
+    "text",
+    "chunker"
+  ],
+  "additionalProperties": false
+}

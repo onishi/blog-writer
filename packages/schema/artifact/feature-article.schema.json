@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://blog-writer.local/schema/artifact/feature-article.schema.json",
+  "title": "ArticleFeatures",
+  "description": "One line of features/articles.jsonl: statistical style features of a corpus article.",
+  "type": "object",
+  "properties": {
+    "article_id": {
+      "type": "string",
+      "pattern": "^art_[0-9a-f]+$"
+    },
+    "feature_version": {
+      "type": "string"
+    },
+    "metrics": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "article_id",
+    "feature_version",
+    "metrics"
+  ],
+  "additionalProperties": false
+}

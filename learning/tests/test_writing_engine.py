@@ -74,3 +74,12 @@ def test_engine_builds_the_same_prompts(cases):
         [NODE, str(CHECK), str(path), str(case_file)], capture_output=True, text=True
     )
     assert run.returncode == 1 and json.loads(run.stdout)["failed"] == 1
+
+
+def test_fixture_artifacts_for_the_web_tests_still_verify():
+    """apps/web tests use tests/fixtures/artifacts; after a contract change, run
+    tests/fixtures/make_artifact_fixture.py again."""
+    dirs = sorted((ROOT / "tests" / "fixtures" / "artifacts").iterdir())
+    assert len(dirs) == 2
+    for d in dirs:
+        assert artifact.verify(d)["errors"] == [], d.name

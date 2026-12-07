@@ -17,6 +17,7 @@ from . import (
     blind,
     cluster,
     db,
+    deploy,
     evaluation,
     experiment,
     generate,
@@ -439,6 +440,40 @@ def cmd_verify(args, conn) -> int:
     return 0 if ok else 1
 
 
+def cmd_deploy(args, conn) -> int:
+    path = args.path
+    if path is None:
+        row = conn.execute(
+            "SELECT path FROM artifacts ORDER BY created_at DESC, rowid DESC"
+        ).fetchone()
+        if row is None:
+            raise SystemExit("no exported artifact; run `bw export` first")
+        path = row[0]
+    rec = deploy.deploy(path, deploy.Service(args.url))
+    print(f"{rec['id']}: {rec['status']} (profile {rec['profile_id']})")
+    if rec["status"] == "staged":
+        print(f"to write with it: bw remote activate {rec['id']}")
+    return 0
+
+
+def cmd_remote(args, conn) -> int:
+    svc = deploy.Service(args.url)
+    if args.action == "list":
+        for a in deploy.listing(svc):
+            print(
+                f"{a['status']:9}  {a['id']}  {a['profile_id'] or '-'}  {a['activated_at'] or ''}"
+            )
+        return 0
+    if args.action == "activate":
+        if not args.id:
+            raise SystemExit("bw remote activate ID")
+        rec = deploy.activate(svc, args.id, args.note)
+    else:
+        rec = deploy.rollback(svc, args.note)
+    print(f"active: {rec['id']} (profile {rec['profile_id']})")
+    return 0
+
+
 def cmd_prompt_cases(args, conn) -> int:
     ds = args.dataset or experiment.default_datasets(conn)
     cases = generate.prompt_cases(conn, ds)
@@ -843,6 +878,18 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("verify", help="check an exported artifact directory")
     sp.add_argument("path")
     sp.set_defaults(func=cmd_verify)
+
+    sp = sub.add_parser("deploy", help="upload an artifact to the writing service (staged)")
+    sp.add_argument("path", nargs="?", help="artifact directory (default: the newest export)")
+    sp.add_argument("--url", help="service URL (default: BW_SERVICE_URL)")
+    sp.set_defaults(func=cmd_deploy)
+
+    sp = sub.add_parser("remote", help="artifacts on the writing service: list, activate, rollback")
+    sp.add_argument("action", choices=["list", "activate", "rollback"])
+    sp.add_argument("id", nargs="?")
+    sp.add_argument("--note")
+    sp.add_argument("--url", help="service URL (default: BW_SERVICE_URL)")
+    sp.set_defaults(func=cmd_remote)
 
     sp = sub.add_parser(
         "prompt-cases", help="write the prompts Python builds, to check packages/writing-engine"

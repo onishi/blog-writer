@@ -1,0 +1,120 @@
+{
+ "current_era": "2016-2021",
+ "era_changes": [
+  "以前は短い記事が多かった"
+ ],
+ "eras": {
+  "2016-2021": {
+   "ascii_ratio": 0.0,
+   "comma_per_sent": 0.3076923076923077,
+   "ellipsis_rate": 0.0,
+   "endings": {
+    "da": 0.1434466662692469,
+    "dearu": 0.0,
+    "laugh": 0.0,
+    "na": 0.0,
+    "ne": 0.0,
+    "neg": 0.0,
+    "other": 0.34605027308743996,
+    "past": 0.06688512333673624,
+    "polite": 0.22995463836978564,
+    "polite_guess": 0.0,
+    "polite_neg": 0.0,
+    "polite_past": 0.21366329893679123,
+    "question": 0.0,
+    "yo": 0.0
+   },
+   "exclaim_rate": 0.0,
+   "first_person_per_1k": 0.0,
+   "heading_per_1k": 6.451612903225806,
+   "hiragana_ratio": 0.6727272727272727,
+   "kanji_ratio": 0.24066390041493776,
+   "katakana_ratio": 0.0,
+   "list_ratio": 0.0,
+   "n": 15,
+   "n_chars": 507,
+   "para_len_mean": 57.57142857142857,
+   "paren_rate": 0.0,
+   "polite_share": 1.0,
+   "pronouns": {
+    "boku": 0.0,
+    "ore": 0.0,
+    "watashi": 0.0
+   },
+   "question_rate": 0.0,
+   "sent_len_mean": 17.321428571428573,
+   "sent_len_median": 17.0,
+   "sent_len_p90": 25,
+   "sents_per_para": 3.3636363636363638
+  }
+ },
+ "profile_id": "prof_01M982VNZ0AJPP2VZ2ECHEQ1E2",
+ "rules": [
+  {
+   "confidence": "high",
+   "era": "2016-2021",
+   "evidence": {
+    "sent_len_median": 17.0
+   },
+   "id": "rule_01M982VNZ00QKQRPFVZ19ATSQ6",
+   "layer": "global",
+   "scope": "body",
+   "source": "stats",
+   "text": "一文の長さは中央値 17 字、長い文で 25 字程度。読点は一文に 0.3 個"
+  },
+  {
+   "confidence": "high",
+   "era": "2016-2021",
+   "evidence": {
+    "polite_share": 1.0
+   },
+   "id": "rule_01M982VNZ0AVE7R2Q5X7P294NB",
+   "layer": "global",
+   "scope": "body",
+   "source": "stats",
+   "text": "文末は主に です・ます調（敬体の割合 100%）"
+  },
+  {
+   "confidence": "high",
+   "era": "2016-2021",
+   "evidence": {
+    "endings": {
+     "da": 0.1434466662692469,
+     "other": 0.34605027308743996,
+     "polite": 0.22995463836978564,
+     "polite_past": 0.21366329893679123
+    }
+   },
+   "id": "rule_01M982VNZ0K5V3DHXQB2X7BJ6J",
+   "layer": "global",
+   "scope": "body",
+   "source": "stats",
+   "text": "よく使う文末: 体言止めなど 35%、〜です／ます 23%、〜ました／でした 21%、〜だ 14%"
+  },
+  {
+   "confidence": "high",
+   "era": "2016-2021",
+   "evidence": {
+    "sents_per_para": 3.3636363636363638
+   },
+   "id": "rule_01M982VNZ1MHG3P7ERQABEGHDG",
+   "layer": "global",
+   "scope": "body",
+   "source": "stats",
+   "text": "一段落は平均 3.4 文（58 字）"
+  },
+  {
+   "confidence": "high",
+   "era": "2016-2021",
+   "evidence": {
+    "exclaim_rate": 0.0
+   },
+   "id": "rule_01M982VNZ1Z66NAV5EA07E2YGM",
+   "layer": "global",
+   "scope": "body",
+   "source": "stats",
+   "text": "感嘆符（！）はほとんど使わない（0.00 個/文）"
+  }
+ ],
+ "schema_version": "artifact-2"
+}

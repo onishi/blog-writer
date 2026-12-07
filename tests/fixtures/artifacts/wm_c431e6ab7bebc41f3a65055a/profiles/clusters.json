@@ -1,0 +1,339 @@
+{
+ "cluster_run_id": "clu_01M982VNYN9K05WTQ83STENX42",
+ "clusters": [
+  {
+   "description": "架空の説明。",
+   "index": 0,
+   "member_ids": [
+    "art_f8adffc0bc5cb0067b183775",
+    "art_07646a26be56d34de7aa4fbe",
+    "art_53e26f6dbd271b7d7eb22bc3",
+    "art_d36ff5c9165eee551f75a914",
+    "art_7f81bac4e99e3b93e7b66579",
+    "art_285b6e7c6b3591707d85e817"
+   ],
+   "mode_rules": [
+    {
+     "evidence": {
+      "polite_share": 0.0
+     },
+     "text": "文末は主に だ・である調／常体（敬体の割合 0%）"
+    },
+    {
+     "evidence": {
+      "endings": {
+       "da": 0.25318058443058444,
+       "other": 0.39310031185031186,
+       "past": 0.10478747978747978,
+       "polite_past": 0.1467236467236467
+      }
+     },
+     "text": "よく使う文末: 体言止めなど 39%、〜だ 25%、〜ました／でした 15%、〜た 10%"
+    },
+    {
+     "evidence": {
+      "heading_per_1k": 6.99939135727328,
+      "list_ratio": 0.0
+     },
+     "text": "見出しは 1000 字あたり 7.0 個、箇条書きは要素の 0%"
+    }
+   ],
+   "name": "文体0",
+   "representative_ids": [
+    "art_7f81bac4e99e3b93e7b66579",
+    "art_f8adffc0bc5cb0067b183775",
+    "art_07646a26be56d34de7aa4fbe",
+    "art_d36ff5c9165eee551f75a914",
+    "art_285b6e7c6b3591707d85e817"
+   ],
+   "rules": [
+    {
+     "confidence": "high",
+     "era": null,
+     "evidence": {
+      "sent_len_median": 16.0
+     },
+     "id": "rule_01M982VNYQ0N5467N0J4G2H9MK",
+     "layer": "cluster",
+     "scope": "cluster:0",
+     "source": "stats",
+     "text": "一文の長さは中央値 16 字、長い文で 24 字程度。読点は一文に 0.3 個"
+    },
+    {
+     "confidence": "high",
+     "era": null,
+     "evidence": {
+      "sents_per_para": 3.4545454545454546
+     },
+     "id": "rule_01M982VNYQKVPW7ZJZ7P374Y99",
+     "layer": "cluster",
+     "scope": "cluster:0",
+     "source": "stats",
+     "text": "一段落は平均 3.5 文（61 字）"
+    },
+    {
+     "confidence": "high",
+     "era": null,
+     "evidence": {
+      "polite_share": 0.0
+     },
+     "id": "rule_01M982VNYQQV9N7MJBR1SSCK2K",
+     "layer": "cluster",
+     "scope": "cluster:0",
+     "source": "stats",
+     "text": "文末は主に だ・である調／常体（敬体の割合 0%）"
+    },
+    {
+     "confidence": "high",
+     "era": null,
+     "evidence": {
+      "endings": {
+       "da": 0.25318058443058444,
+       "other": 0.39310031185031186,
+       "past": 0.10478747978747978,
+       "polite_past": 0.1467236467236467
+      }
+     },
+     "id": "rule_01M982VNYQSH7T9121TCXHDA43",
+     "layer": "cluster",
+     "scope": "cluster:0",
+     "source": "stats",
+     "text": "よく使う文末: 体言止めなど 39%、〜だ 25%、〜ました／でした 15%、〜た 10%"
+    },
+    {
+     "confidence": "low",
+     "era": "2016-2021",
+     "evidence": [
+      {
+       "article_id": "art_7f81bac4e99e3b93e7b66579",
+       "quote": "存在しない引用",
+       "verified": false
+      }
+     ],
+     "id": "rule_01M982VNYQ5BZHTPAR0E4DM67Z",
+     "layer": "cluster",
+     "scope": "cluster:0",
+     "source": "llm",
+     "text": "架空の規則"
+    }
+   ],
+   "size": 6,
+   "stats": {
+    "ascii_ratio": 0.0,
+    "comma_per_sent": 0.3038461538461539,
+    "ellipsis_rate": 0.0,
+    "endings": {
+     "da": 0.25318058443058444,
+     "dearu": 0.0,
+     "laugh": 0.0,
+     "na": 0.0,
+     "ne": 0.0,
+     "neg": 0.0,
+     "other": 0.39310031185031186,
+     "past": 0.10478747978747978,
+     "polite": 0.10220797720797721,
+     "polite_guess": 0.0,
+     "polite_neg": 0.0,
+     "polite_past": 0.1467236467236467,
+     "question": 0.0,
+     "yo": 0.0
+    },
+    "exclaim_rate": 0.0,
+    "first_person_per_1k": 0.0,
+    "heading_per_1k": 6.99939135727328,
+    "hiragana_ratio": 0.6807184750733137,
+    "kanji_ratio": 0.23807388569133986,
+    "katakana_ratio": 0.0,
+    "list_ratio": 0.0,
+    "n": 6,
+    "n_chars": 575.0,
+    "para_len_mean": 60.625,
+    "paren_rate": 0.0,
+    "polite_share": 0.0,
+    "pronouns": {
+     "boku": 0.0,
+     "ore": 0.0,
+     "watashi": 0.0
+    },
+    "question_rate": 0.0,
+    "sent_len_mean": 17.177777777777777,
+    "sent_len_median": 16.0,
+    "sent_len_p90": 24.0,
+    "sents_per_para": 3.4545454545454546
+   },
+   "traits": [
+    "文体の硬さ",
+    "専門性・技術的な詳しさ",
+    "「だ」で終わる文"
+   ],
+   "years": {
+    "2016": 1,
+    "2018": 2,
+    "2019": 1,
+    "2020": 1,
+    "2021": 1
+   }
+  },
+  {
+   "description": "架空の説明。",
+   "index": 1,
+   "member_ids": [
+    "art_4878b1e1b205e43be2d99977",
+    "art_99ddf8791ee2f90181345ea2",
+    "art_6c25af018aa6c42c651d9ca8",
+    "art_d6059a6b0e6ebe7b3ae0fa33",
+    "art_3c49d98958cac99337a3033a",
+    "art_a7df807c547ce0cd20ad5d61",
+    "art_22c46660a5a67478ae252a04",
+    "art_033523339a7efcb3291a446b",
+    "art_c53cf3623445b22a16a2181d"
+   ],
+   "mode_rules": [
+    {
+     "evidence": {
+      "polite_share": 1.0
+     },
+     "text": "文末は主に です・ます調（敬体の割合 100%）"
+    },
+    {
+     "evidence": {
+      "endings": {
+       "da": 0.07029072082835525,
+       "other": 0.31468358057885876,
+       "polite": 0.3151190791443246,
+       "polite_past": 0.25828973374555425
+      }
+     },
+     "text": "よく使う文末: 〜です／ます 32%、体言止めなど 31%、〜ました／でした 26%、〜だ 7%"
+    },
+    {
+     "evidence": {
+      "heading_per_1k": 6.048387096774194,
+      "list_ratio": 0.0
+     },
+     "text": "見出しは 1000 字あたり 6.0 個、箇条書きは要素の 0%"
+    }
+   ],
+   "name": "文体1",
+   "representative_ids": [
+    "art_a7df807c547ce0cd20ad5d61",
+    "art_99ddf8791ee2f90181345ea2",
+    "art_033523339a7efcb3291a446b",
+    "art_d6059a6b0e6ebe7b3ae0fa33",
+    "art_3c49d98958cac99337a3033a"
+   ],
+   "rules": [
+    {
+     "confidence": "high",
+     "era": null,
+     "evidence": {
+      "endings": {
+       "da": 0.07029072082835525,
+       "other": 0.31468358057885876,
+       "polite": 0.3151190791443246,
+       "polite_past": 0.25828973374555425
+      }
+     },
+     "id": "rule_01M982VNYQ1WKH6AJ239CZ9J5T",
+     "layer": "cluster",
+     "scope": "cluster:1",
+     "source": "stats",
+     "text": "よく使う文末: 〜です／ます 32%、体言止めなど 31%、〜ました／でした 26%、〜だ 7%"
+    },
+    {
+     "confidence": "high",
+     "era": null,
+     "evidence": {
+      "polite_share": 1.0
+     },
+     "id": "rule_01M982VNYQ4K58CVE7WPF399TS",
+     "layer": "cluster",
+     "scope": "cluster:1",
+     "source": "stats",
+     "text": "文末は主に です・ます調（敬体の割合 100%）"
+    },
+    {
+     "confidence": "high",
+     "era": null,
+     "evidence": {
+      "sents_per_para": 3.3
+     },
+     "id": "rule_01M982VNYQK2JH8JS7JJ31N23S",
+     "layer": "cluster",
+     "scope": "cluster:1",
+     "source": "stats",
+     "text": "一段落は平均 3.3 文（57 字）"
+    },
+    {
+     "confidence": "high",
+     "era": null,
+     "evidence": {
+      "sent_len_median": 17.0
+     },
+     "id": "rule_01M982VNYQPGBR2BXYN08CKY8E",
+     "layer": "cluster",
+     "scope": "cluster:1",
+     "source": "stats",
+     "text": "一文の長さは中央値 17 字、長い文で 25 字程度。読点は一文に 0.3 個"
+    }
+   ],
+   "size": 9,
+   "stats": {
+    "ascii_ratio": 0.0,
+    "comma_per_sent": 0.3225806451612903,
+    "ellipsis_rate": 0.0,
+    "endings": {
+     "da": 0.07029072082835525,
+     "dearu": 0.0,
+     "laugh": 0.0,
+     "na": 0.0,
+     "ne": 0.0,
+     "neg": 0.0,
+     "other": 0.31468358057885876,
+     "past": 0.04161688570290721,
+     "polite": 0.3151190791443246,
+     "polite_guess": 0.0,
+     "polite_neg": 0.0,
+     "polite_past": 0.25828973374555425,
+     "question": 0.0,
+     "yo": 0.0
+    },
+    "exclaim_rate": 0.0,
+    "first_person_per_1k": 0.0,
+    "heading_per_1k": 6.048387096774194,
+    "hiragana_ratio": 0.6699576868829337,
+    "kanji_ratio": 0.24248496993987975,
+    "katakana_ratio": 0.006012024048096192,
+    "list_ratio": 0.0,
+    "n": 9,
+    "n_chars": 499,
+    "para_len_mean": 57.0,
+    "paren_rate": 0.0,
+    "polite_share": 1.0,
+    "pronouns": {
+     "boku": 0.0,
+     "ore": 0.0,
+     "watashi": 0.0
+    },
+    "question_rate": 0.0,
+    "sent_len_mean": 17.321428571428573,
+    "sent_len_median": 17.0,
+    "sent_len_p90": 25,
+    "sents_per_para": 3.3
+   },
+   "traits": [
+    "文体の硬さ",
+    "専門性・技術的な詳しさ",
+    "「だ」で終わる文"
+   ],
+   "years": {
+    "2017": 2,
+    "2019": 3,
+    "2020": 2,
+    "2021": 2
+   }
+  }
+ ],
+ "profile_id": "prof_01M982VNYQTE94VC1593SN4S70",
+ "schema_version": "artifact-2"
+}

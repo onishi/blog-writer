@@ -4,7 +4,7 @@
   "private": true,
   "description": "Load and verify writing-model artifacts (no dependencies).",
   "type": "module",
-  "exports": "./loader.mjs",
+  "exports": { ".": "./loader.mjs", "./core": "./core.mjs" },
   "bin": { "bw-verify": "./verify.mjs" },
   "engines": { "node": ">=20" }
 }

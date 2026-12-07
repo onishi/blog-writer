@@ -1,0 +1,38 @@
+{
+ "profile_id": "prof_01M982VNYQTE94VC1593SN4S70",
+ "recent_titles": [],
+ "rules": [
+  {
+   "confidence": "high",
+   "era": "2016-2021",
+   "evidence": {
+    "heading_per_1k": 6.451612903225806,
+    "list_ratio": 0.0
+   },
+   "id": "rule_01M982VNYQNPSRR460FZAR0436",
+   "layer": "global",
+   "scope": "structure",
+   "source": "stats",
+   "text": "見出しは 1000 字あたり 6.5 個、箇条書きは要素の 0%"
+  },
+  {
+   "confidence": "medium",
+   "era": "2016-2021",
+   "evidence": [
+    {
+     "article_id": "art_7f81bac4e99e3b93e7b66579",
+     "quote": "日曜日に一週間分の作り置きをす",
+     "verified": true
+    }
+   ],
+   "id": "rule_01M982VNYQXRZMSVGASF0W98H6",
+   "layer": "global",
+   "scope": "structure",
+   "source": "llm",
+   "text": "導入で目的を一文で述べる"
+  }
+ ],
+ "schema_version": "artifact-2",
+ "scope": "structure",
+ "summary": null
+}

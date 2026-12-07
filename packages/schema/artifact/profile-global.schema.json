@@ -93,7 +93,7 @@
   },
   "properties": {
     "schema_version": {
-      "const": "artifact-1"
+      "const": "artifact-2"
     },
     "profile_id": {
       "type": "string"

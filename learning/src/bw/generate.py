@@ -470,17 +470,9 @@ def run(
         },
     )
     for task in _tasks(conn, dataset_id, include_flagged, allow_test):
-        brief = json.loads(task["brief"])
-        query = " ".join([brief["theme"], *brief["key_points"]])
-        # a task made from a train article (leave-one-out) must not see that article
-        own = {task["article_id"]}
-        refs, cluster_idx = select_references(
-            conn, index, query, prof_full, budget, exclude=own, theme=brief["theme"], common=common
+        req, version, refs, cluster_idx, mode = _task_request(
+            conn, index, prof_full, condition, task, budget, common
         )
-        # profile_rag: the writer picks the mode from the list. profile_rag_mode: the mode is
-        # given, as a user would choose it; for eval tasks, the original article's cluster.
-        mode = mode_of(prof_full, task["article_id"]) if condition == "profile_rag_mode" else None
-        req, version = _request(brief, refs, prof, mode, task["article_id"], common)
         input_hash = req.request_hash(provider.model)
         if conn.execute(
             "SELECT 1 FROM generation_runs WHERE target_type = 'eval_task' AND target_id = ?"
@@ -507,6 +499,74 @@ def run(
             result.failed.append({"item": task["id"], "error": repr(exc)})
     _finish_job(conn, job_id, result)
     return result
+
+
+def _task_request(conn, index, prof_full, condition, task, budget, common):
+    """The request `run` sends for an eval task, with its references, cluster and mode."""
+    prof = prof_full if condition in PROFILE_CONDITIONS else None
+    brief = json.loads(task["brief"])
+    query = " ".join([brief["theme"], *brief["key_points"]])
+    # a task made from a train article (leave-one-out) must not see that article
+    own = {task["article_id"]}
+    refs, cluster_idx = select_references(
+        conn, index, query, prof_full, budget, exclude=own, theme=brief["theme"], common=common
+    )
+    # profile_rag: the writer picks the mode from the list. profile_rag_mode: the mode is
+    # given, as a user would choose it; for eval tasks, the original article's cluster.
+    mode = mode_of(prof_full, task["article_id"]) if condition == "profile_rag_mode" else None
+    req, version = _request(brief, refs, prof, mode, task["article_id"], common)
+    return req, version, refs, cluster_idx, mode
+
+
+def prompt_cases(conn: sqlite3.Connection, dataset_ids: list[str]) -> list[dict]:
+    """The prompts Python builds for eval tasks, to check another implementation against.
+
+    packages/writing-engine builds prompts from an exported artifact; with the artifact of the
+    same active profile it must produce these exactly. Two kinds of case per task:
+      eval   as `run` builds them: the task's own article left out (leave-one-out);
+      write  as `write` builds them for a brief, nothing left out; the first task of each
+             dataset also pins an article with aspects.
+    Test-split datasets are refused (`_tasks`).
+    """
+    prof_full = profile.load(conn)
+    index = search.build_index(conn, min_chars=style.DEFAULT_MIN_CHARS)
+    common = _common(conn)
+    pin = next((c["representative_ids"][0] for c in prof_full["clusters"]), None)
+    out = []
+    for ds in dataset_ids:
+        for n, task in enumerate(_tasks(conn, ds, include_flagged=False)):
+            brief = json.loads(task["brief"])
+            for cond in ("rag_only", *PROFILE_CONDITIONS):
+                req, version, refs, cluster_idx, mode = _task_request(
+                    conn, index, prof_full, cond, task, DEFAULT_BUDGET, common
+                )
+                out.append(_case("eval", task, brief, cond, mode, refs, cluster_idx, req))
+            query = " ".join([brief["theme"], *brief["key_points"]])
+            pinned = [(pin, ["vocabulary", "structure"])] if n == 0 and pin else []
+            refs, cluster_idx = select_references(
+                conn, index, query, prof_full, DEFAULT_BUDGET, pinned=pinned,
+                theme=brief["theme"], common=common,
+            )  # fmt: skip
+            req, _ = _request(brief, refs, prof_full, None, None, common)
+            case = _case("write", task, brief, "profile_rag", None, refs, cluster_idx, req)
+            out.append({**case, "pinned": pinned})
+    return out
+
+
+def _case(kind, task, brief, condition, mode, refs, cluster_idx, req) -> dict:
+    return {
+        "kind": kind,
+        "task_id": task["id"],
+        "article_id": task["article_id"] if kind == "eval" else None,
+        "brief": brief,
+        "condition": condition,
+        "mode": mode,
+        "cluster": cluster_idx,
+        "references": [r.meta() for r in refs],
+        "prompt_version": req.prompt_version,
+        "system": req.system,
+        "user": req.user,
+    }
 
 
 # -- tracing a generation back to its sources ----------------------------------------

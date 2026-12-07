@@ -6,7 +6,7 @@
   "type": "object",
   "properties": {
     "schema_version": {
-      "const": "artifact-1"
+      "const": "artifact-2"
     },
     "artifact_id": {
       "type": "string",

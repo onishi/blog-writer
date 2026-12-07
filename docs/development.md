@@ -33,12 +33,13 @@ learning/                  Python CLI（bw）・学習・評価
   tests/                   pytest
 packages/schema/           JSON Schema（Python と TypeScript の共通契約）
 packages/artifact-loader/  成果物の読み込みと検証（Node、依存なし。`node verify.mjs <dir>`）
+packages/writing-engine/   成果物から生成プロンプトを組み立てる（TypeScript、依存なし。ADR 0010）
 tests/fixtures/            架空のテストデータとその生成スクリプト
 datasets/ models/ evaluations/   実データ（Git 管理外）
 docs/                      仕様・計画・ADR・報告
 ```
 
-`apps/web/` と `packages/writing-engine/` は Phase 5 で追加する。
+`apps/web/` は Phase 5 で追加する。Node は 22.18 以上（TypeScript をそのまま実行するため。CI は 24）。
 
 ## セットアップとテスト
 

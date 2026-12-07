@@ -16,6 +16,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # packages/artifact-loader and packages/writing-engine are checked from pytest
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
       - run: pip install -e '.[dev,gemini]'
       - run: ruff check src tests ../tests/fixtures
       - run: ruff format --check src tests ../tests/fixtures

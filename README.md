@@ -2,7 +2,7 @@
 
 自分の過去のブログ記事から文体と編集方針を学び、自分らしい文章を書く手伝いをするツールです。記事を代わりに書く AI ではなく、「自分の文章を書く能力」を持つ AI を育てることを目指しています。
 
-> **現在の状態：Phase 4（成果物エクスポート）**
+> **現在の状態：Phase 5（執筆サービス）に着手。生成ロジックの移植まで**
 > 使えるのはローカルの CLI だけです。はてなブログの記事から文体プロファイルを作り、自分の依頼で記事を書かせ、通常の LLM や過去記事だけの場合と比べられます。プロファイルの改善案は比べてから有効にし、学習の結果を検証できる成果物として書き出せます。執筆画面はまだありません。今後の予定は [docs/ROADMAP.md](docs/ROADMAP.md) を見てください。
 
 ## できること（Phase 4 まで）
@@ -265,6 +265,20 @@ node packages/artifact-loader/verify.mjs models/wm_<ID>   # 別のプロセス�
 - 検証用・テスト用の記事、除外した記事、下書きは入りません。書き出す前に、それらの ID や本文、API キーの値が入っていないかを調べ、見つかれば書き出しません。
 - 中身は記事の本文を含むので、`models/` は Git に入りません。
 - ファイル構成と互換性の決まりは [docs/adr/0009-artifact-contract.md](docs/adr/0009-artifact-contract.md) に、スキーマは `packages/schema/artifact/` にあります。
+- 今の形式は `artifact-2` です。それより前に書き出した成果物は読めないので、`bw export` で書き出し直してください。
+
+### 執筆サービス用の生成ロジックを確かめる
+
+執筆サービス（Phase 5）は、成果物だけからプロンプトを組み立てます（`packages/writing-engine/`、TypeScript）。Python と同じプロンプトになることを、次の手順で確かめます。LLM は呼びません。Node 22.18 以上が必要です。
+
+```sh
+bw prompt-cases --out evaluations/prompt-cases.json      # Python が組み立てるプロンプト
+node packages/writing-engine/check-cases.ts models/wm_<ID> evaluations/prompt-cases.json
+```
+
+- 成果物は、今の有効なプロファイルから書き出したものを使ってください。
+- 比べるのは参考記事・選んだモード・プロンプトの全文です。1 文字でも違えば失敗になり、最初の違いを表示します。
+- 詳しくは [docs/adr/0010-writing-engine.md](docs/adr/0010-writing-engine.md) にあります。
 
 ## コマンド
 
@@ -297,6 +311,7 @@ node packages/artifact-loader/verify.mjs models/wm_<ID>   # 別のプロセス�
 | `bw blind-import` | ブラインド比較の回答 JSON を取り込んで集計する |
 | `bw export` | 有効なプロファイルとコーパスを成果物として書き出す |
 | `bw verify PATH` | 書き出した成果物を検証する |
+| `bw prompt-cases --out FILE` | 評価タスクで Python が組み立てるプロンプトを書き出す（生成ロジックの突き合わせ用） |
 | `bw status` | 記事数、分割、評価データ、LLM の使用量、最近のジョブ |
 
 ## 設定（環境変数）

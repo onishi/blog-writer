@@ -83,3 +83,11 @@ SPEC §7.3 のとおり `manifest.json` と 11 ファイル。
 - Embedding を入れるとき（Phase 5 の Vectorize）は、`embedding` に実際のモデル・次元・前処理を入れ、版を上げる。
 - コーパスに本文を全文入れているので、成果物は約 1MB。R2 に置く前提では問題ない。記事が数千件になったら分割を考える。
 - Cloudflare 側（Phase 5）の読み込みは、`packages/artifact-loader` を TypeScript にして使う。
+
+## 変更履歴
+
+- `artifact-2`（2026-12-07、Phase 5 の生成ロジックを作るときに変更）：`profiles/clusters.json` の各モードに、必須の `mode_rules` を加えた。
+  - 中身は、語尾・一人称・見出しのようにモードで変わる習慣を、そのモードの統計から書いた文（`text`）と、その元の数値（`evidence`）。
+  - プロンプトでは、選んだモードの節にこの文を書く。
+  - `artifact-1` の `rules` には、この一部しか入っていなかった。そのため成果物だけでは、Python と同じプロンプトを組み立てられなかった。
+  - `artifact-1` の成果物は読めない。`bw export` で書き出し直す。

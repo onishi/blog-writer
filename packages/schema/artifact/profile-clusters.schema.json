@@ -93,7 +93,7 @@
   },
   "properties": {
     "schema_version": {
-      "const": "artifact-1"
+      "const": "artifact-2"
     },
     "profile_id": {
       "type": "string"
@@ -157,6 +157,27 @@
             "items": {
               "$ref": "#/$defs/rule"
             }
+          },
+          "mode_rules": {
+            "description": "artifact-2: habits that depend on the writing mode (sentence endings, pronouns, headings), worded from the mode's own statistics; the writer states them for the chosen mode",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "evidence": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "text",
+                "evidence"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -169,7 +190,8 @@
           "member_ids",
           "representative_ids",
           "stats",
-          "rules"
+          "rules",
+          "mode_rules"
         ],
         "additionalProperties": false
       }

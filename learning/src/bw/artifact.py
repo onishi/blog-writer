@@ -33,8 +33,8 @@ from .evaluation import era_of
 from .ids import now, sha256, stable_id
 from .normalize import NORMALIZER_VERSION
 
-SCHEMA_VERSION = "artifact-1"
-SUPPORTED = {"artifact-1"}
+SCHEMA_VERSION = "artifact-2"
+SUPPORTED = {"artifact-2"}
 CHUNKER = "chunk-1"
 CHUNK_MIN, CHUNK_MAX = 400, 800
 INDEX_KIND = "bm25-char-bigram"
@@ -242,6 +242,11 @@ def build_files(conn: sqlite3.Connection) -> tuple[dict[str, bytes], dict]:
                         "representative_ids": c.get("representative_ids", []),
                         "stats": c.get("stats", {}),
                         "rules": scoped("cluster", f"cluster:{c['index']}"),
+                        "mode_rules": [
+                            {"text": r["text"], "evidence": r["evidence"]}
+                            for r in profile.stat_rules(c.get("stats", {}))
+                            if profile._mode_dependent(r)
+                        ],
                     }
                     for c in prof["clusters"]
                 ],

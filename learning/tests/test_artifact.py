@@ -133,7 +133,7 @@ def test_tampered_manifest_and_incompatible_version(exported):
     assert any(
         "does not match the manifest's content" in e for e in artifact.verify(path)["errors"]
     )
-    m["schema_version"] = "artifact-2"
+    m["schema_version"] = "artifact-1"
     (path / "manifest.json").write_text(json.dumps(m))
     assert "not supported" in artifact.verify(path)["errors"][0]
 

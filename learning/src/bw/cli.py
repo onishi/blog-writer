@@ -439,6 +439,14 @@ def cmd_verify(args, conn) -> int:
     return 0 if ok else 1
 
 
+def cmd_prompt_cases(args, conn) -> int:
+    ds = args.dataset or experiment.default_datasets(conn)
+    cases = generate.prompt_cases(conn, ds)
+    Path(args.out).write_text(json.dumps(cases, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"{len(cases)} prompts from {', '.join(ds)} -> {args.out}")
+    return 0
+
+
 def cmd_search(args, conn) -> int:
     index = search.build_index(conn)
     for h in index.search(args.query, k=args.k):
@@ -835,6 +843,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("verify", help="check an exported artifact directory")
     sp.add_argument("path")
     sp.set_defaults(func=cmd_verify)
+
+    sp = sub.add_parser(
+        "prompt-cases", help="write the prompts Python builds, to check packages/writing-engine"
+    )
+    sp.add_argument("--dataset", action="append", help="default: validation and train_loo")
+    sp.add_argument("--out", required=True)
+    sp.set_defaults(func=cmd_prompt_cases)
 
     sp = sub.add_parser("search", help="search learning articles by theme")
     sp.add_argument("query")

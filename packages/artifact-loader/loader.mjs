@@ -7,7 +7,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const SUPPORTED = new Set(["artifact-1"]);
+export const SUPPORTED = new Set(["artifact-2"]);
 export const FILES = {
   "profiles/global.json": "profile-global",
   "profiles/title.json": "profile-scope",

@@ -1,0 +1,9 @@
+{
+  "name": "@blog-writer/writing-engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Build generation prompts from a writing-model artifact, as the Python learner does (no dependencies).",
+  "type": "module",
+  "exports": "./engine.ts",
+  "engines": { "node": ">=22.18" }
+}

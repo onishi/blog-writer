@@ -8,7 +8,7 @@ export interface BriefValue {
   purpose: string;
   audience: string;
   target_length: number;
-  options: { use_profile: boolean; mode: number | null; pinned: [string, string[]][] };
+  options: { use_profile: boolean; mode: number | null; pinned: [string, string[]][]; years?: [number, number] | null };
 }
 
 /** The brief and its options, for a new draft and for changing one. */
@@ -29,7 +29,10 @@ export function BriefForm(props: {
   const [length, setLength] = useState(i.target_length ?? 1500);
   const [useProfile, setUseProfile] = useState(i.options?.use_profile ?? true);
   const [mode, setMode] = useState<number | null>(i.options?.mode ?? null);
-  const profile = useApi<{ clusters: { index: number; name: string }[] }>(`/profile${props.artifactId ? `?artifact_id=${props.artifactId}` : ""}`);
+  const [from, setFrom] = useState(i.options?.years ? String(i.options.years[0]) : "");
+  const [to, setTo] = useState(i.options?.years ? String(i.options.years[1]) : "");
+  const years: [number, number] | null = from || to ? [Number(from || 1990), Number(to || 2100)] : null;
+  const profile = useApi<{ current_era: string; clusters: { index: number; name: string }[] }>(`/profile${props.artifactId ? `?artifact_id=${props.artifactId}` : ""}`);
 
   return (
     <form
@@ -41,7 +44,7 @@ export function BriefForm(props: {
           purpose,
           audience,
           target_length: Number(length),
-          options: { use_profile: useProfile, mode: useProfile ? mode : null, pinned: props.picks.map((p) => [p.id, p.aspects]) },
+          options: { use_profile: useProfile, mode: useProfile ? mode : null, pinned: props.picks.map((p) => [p.id, p.aspects]), years },
         });
       }}
     >
@@ -73,6 +76,30 @@ export function BriefForm(props: {
             ))}
           </select>
         </div>
+      </div>
+      <label>参考記事の年代（自動で選ぶ記事をこの期間に限る。空なら全期間。指定した記事は年代によらず使う）</label>
+      <div className="row">
+        <input type="number" min={1990} max={2100} placeholder="から" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: "8em" }} />
+        年〜
+        <input type="number" min={1990} max={2100} placeholder="まで" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: "8em" }} />
+        年
+        {profile.data?.current_era && /^\d{4}-\d{4}$/.test(profile.data.current_era) && (
+          <button
+            type="button"
+            onClick={() => {
+              const [a, b] = profile.data!.current_era.split("-");
+              setFrom(a);
+              setTo(b);
+            }}
+          >
+            今の時期（{profile.data.current_era.replace("-", "〜")}）
+          </button>
+        )}
+        {(from || to) && (
+          <button type="button" onClick={() => (setFrom(""), setTo(""))}>
+            全期間
+          </button>
+        )}
       </div>
       <label className="row">
         <input type="checkbox" checked={useProfile} onChange={(e) => setUseProfile(e.target.checked)} />

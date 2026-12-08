@@ -73,7 +73,7 @@ describe("drafts", () => {
     // every call recorded with the artifact, prompt version and references
     const gens = done.body.generations;
     expect(gens.map((g: any) => g.kind)).toEqual(["plan", "outline", "body"]);
-    expect(gens.map((g: any) => g.prompt_version)).toEqual(["plan-1+render-3", "outline-1+render-3", "body-1+render-3"]);
+    expect(gens.map((g: any) => g.prompt_version)).toEqual(["plan-1+render-3", "outline-1+render-3", "body-2+render-3"]);
     expect(gens.every((g: any) => g.artifact_id === A.id && g.refs.length > 0 && g.input_hash.length === 64)).toBe(true);
   });
 
@@ -169,6 +169,83 @@ describe("drafts", () => {
     expect((await json(`/drafts/${d.id}`)).status).toBe(404);
     const left = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM generations) + (SELECT COUNT(*) FROM draft_versions) AS n").first<{ n: number }>();
     expect(left!.n).toBe(0);
+  });
+});
+
+describe("reference scope", () => {
+  const put = (path: string, data: unknown) => json(path, { method: "PUT", body: JSON.stringify(data) });
+  const yearOf = (r: any) => Number((r.published_at ?? "0").slice(0, 4));
+
+  it("chooses references from the years asked for, keeping pinned articles", async () => {
+    const all = (await post("/drafts", brief)).body.research.references;
+    const years = all.map(yearOf).filter((y: number) => y > 0);
+    const from = Math.max(...years);
+    const d = (await post("/drafts", { ...brief, options: { years: [from, from] } })).body;
+    expect(d.research.references.length).toBeGreaterThan(0);
+    expect(d.research.references.every((r: any) => yearOf(r) === from)).toBe(true);
+
+    // a pinned article from another year stays
+    const old = (await json(`/articles?limit=200`)).body.articles.find((a: any) => yearOf(a) < from);
+    const pinned = (await post("/drafts", { ...brief, options: { years: [from, from], pinned: [[old.id, ["mood"]]] } })).body;
+    expect(pinned.research.references[0]).toMatchObject({ id: old.id, role: "pinned", aspects: ["mood"] });
+
+    // changing the years is a brief change: what was made before goes stale
+    const [p] = (await post(`/drafts/${d.id}/plan/generate`)).body.version_ids;
+    const changed = await put(`/drafts/${d.id}/brief`, { ...brief, options: { years: [from - 1, from] } });
+    expect(changed.status).toBe(200);
+    expect(changed.body.versions.find((v: any) => v.id === p).stale).toBe("brief");
+
+    for (const years of [[2020, 2019], [2020], ["2020", "2021"], [1800, 2020]]) {
+      expect((await post("/drafts", { ...brief, options: { years } })).status).toBe(400);
+    }
+  });
+
+  it("puts the articles attached to sections into the body prompt", async () => {
+    const d = (await post("/drafts", brief)).body;
+    const [p] = (await post(`/drafts/${d.id}/plan/generate`)).body.version_ids;
+    await post(`/drafts/${d.id}/versions/${p}/approve`);
+    const [o] = (await post(`/drafts/${d.id}/outline/generate`)).body.version_ids;
+    const view = (await json(`/drafts/${d.id}`)).body;
+    const sections = view.versions.find((v: any) => v.id === o).content.sections;
+    expect(sections.every((s: any) => s.refs === undefined)).toBe(true);
+
+    const arts = (await json(`/articles?limit=200`)).body.articles;
+    const used = new Set(d.research.references.map((r: any) => r.id));
+    const [x, y] = arts.filter((a: any) => !used.has(a.id));
+    sections[1].refs = [[x.id, ["structure"]]];
+    sections[2].refs = [[x.id, ["logic"]], [y.id, []]];
+    const edited = await post(`/drafts/${d.id}/versions/${o}/edit`, { content: { sections } });
+    expect(edited.status).toBe(201);
+    const saved = edited.body.draft.versions.find((v: any) => v.id === edited.body.version_id);
+    expect(saved.content.sections[2].refs).toEqual([[x.id, ["logic"]], [y.id, []]]);
+    await post(`/drafts/${d.id}/versions/${edited.body.version_id}/approve`);
+
+    let seen: any;
+    const fake = provider({ ...env, LLM_PROVIDER: "fake" } as any);
+    const capture = { ...fake, complete: (req: any) => ((seen = req), fake.complete(req)) };
+    const r = await drafts.generate(env as any, capture, d.id, "body", {}, null);
+    const refs = r.draft.generations.at(-1)!.refs;
+    const rx = refs.findIndex((g: any) => g.id === x.id);
+    const ry = refs.findIndex((g: any) => g.id === y.id);
+    expect(refs[rx]).toMatchObject({ role: "pinned", aspects: ["structure", "logic"] });
+    expect(refs[ry]).toMatchObject({ role: "pinned", aspects: [] });
+    expect(seen.user).toContain(`参考: R${rx + 1}（構成・見出しの立て方）`);
+    expect(seen.user).toContain(`参考: R${rx + 1}（論理展開・話の運び）、R${ry + 1}`);
+    expect(seen.system).toContain("参考記事の内容や事実は持ち込まない");
+
+    // checked: known articles and aspects, a few per section and in all
+    const bad = async (refs: unknown, at = 0) => {
+      const s = structuredClone(sections);
+      s[at].refs = refs;
+      return (await post(`/drafts/${d.id}/versions/${o}/edit`, { content: { sections: s } })).status;
+    };
+    expect(await bad([["art_nope", []]])).toBe(400);
+    expect(await bad([[x.id, ["tone"]]])).toBe(400);
+    expect(await bad([[x.id, []], [x.id, []]])).toBe(400);
+    expect(await bad(arts.slice(0, 3).map((a: any) => [a.id, []]))).toBe(400);
+    const many = structuredClone(sections); // 2 per section, but more than 4 in all
+    many.forEach((s: any, i: number) => (s.refs = [[arts[2 * i].id, []], [arts[2 * i + 1].id, []]]));
+    expect((await post(`/drafts/${d.id}/versions/${o}/edit`, { content: { sections: many } })).status).toBe(400);
   });
 });
 

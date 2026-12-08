@@ -124,6 +124,9 @@ export interface PromptOptions {
   exclude?: string[];
   /** Leave out profile rules whose only evidence is this article (eval tasks). */
   excludeArticle?: string | null;
+  /** Choose references only from articles published in these years (inclusive); pinned
+   * articles are kept whatever their year. null: every year (the Python engine). */
+  years?: [number, number] | null;
 }
 
 export interface Context {
@@ -517,10 +520,19 @@ export class WritingEngine {
       if (unknown.length) throw new Error(`unknown aspects ${unknown}; choose from ${Object.keys(ASPECTS)}`);
     }
     const query = [brief.theme, ...brief.key_points].join(" ");
+    const exclude = new Set(opts.exclude ?? []);
+    if (opts.years) {
+      const [from, to] = opts.years;
+      if (!(Number.isInteger(from) && Number.isInteger(to) && from <= to)) throw new Error("years must be [from, to] with from <= to");
+      for (const a of this.index.articles) {
+        const y = a.published_at ? Number(a.published_at.slice(0, 4)) : NaN;
+        if (!(y >= from && y <= to)) exclude.add(a.id);
+      }
+    }
     const { references, cluster } = this.selectReferences(query, {
       budget: opts.budget,
       pinned: opts.pinned,
-      exclude: new Set(opts.exclude ?? []),
+      exclude,
       theme: brief.theme,
     });
     const parts: string[] = [];

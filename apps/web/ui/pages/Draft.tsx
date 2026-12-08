@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { api, ASPECTS, type Pick, STAGE_LABELS } from "../api.ts";
+import { createContext, useContext, useState } from "react";
+import { api, ASPECTS, type Pick, picks, STAGE_LABELS } from "../api.ts";
 import { Err, useAction, useApi } from "../hooks.tsx";
 import { BriefForm, type BriefValue } from "./BriefForm.tsx";
 
@@ -14,6 +14,7 @@ interface Section {
   role: string;
   points: string[];
   length: number;
+  refs?: [string, string[]][]; // 章単位の参考記事
 }
 interface Version {
   id: string;
@@ -65,6 +66,15 @@ const STALE: Record<string, string> = {
 
 const ROLE: Record<string, string> = { related: "関連", cluster: "同じモードの代表", recent: "最新", pinned: "指定" };
 const KINDS: Kind[] = ["plan", "outline", "body"];
+const MAX_SECTION_REFS = 2;
+const MAX_OUTLINE_REFS = 4;
+
+/** Articles a section can refer to (this draft's references and the library picks), and the
+ * titles of every article the draft has met. */
+const Articles = createContext<{ choices: { id: string; title: string }[]; title: (id: string) => string }>({
+  choices: [],
+  title: (id) => id,
+});
 
 export function DraftPage({ id }: { id: string }) {
   const draft = useApi<View>(`/drafts/${id}`);
@@ -78,6 +88,10 @@ export function DraftPage({ id }: { id: string }) {
   const apply = (v: View) => draft.setData(v);
   const current = (k: Kind) => d.versions.find((v) => v.kind === k && v.approved && !v.stale);
   const stageIndex = KINDS.indexOf(d.stage as Kind);
+  const titles = new Map<string, string>();
+  for (const r of [...d.generations.flatMap((g) => g.refs), ...(research.data?.references ?? []), ...picks.get()]) titles.set(r.id, r.title);
+  const choices = [...new Map([...(research.data?.references ?? []), ...picks.get()].map((r) => [r.id, { id: r.id, title: r.title }])).values()];
+  const articles = { choices, title: (aid: string) => titles.get(aid) ?? aid };
   const pinnedPicks: Pick[] = d.options.pinned.map(([pid, aspects]) => ({
     id: pid,
     title: research.data?.references.find((r) => r.id === pid)?.title ?? pid,
@@ -85,7 +99,7 @@ export function DraftPage({ id }: { id: string }) {
   }));
 
   return (
-    <>
+    <Articles.Provider value={articles}>
       <h1>{d.brief.theme}</h1>
       <div className="steps">
         {[...KINDS, "proofread"].map((k, i) => (
@@ -127,7 +141,8 @@ export function DraftPage({ id }: { id: string }) {
           </p>
           <p className="muted">
             目的：{d.brief.purpose} ／ 読者：{d.brief.audience} ／ 目安 {d.brief.target_length} 字 ／ プロファイル
-            {d.options.use_profile ? "あり" : "なし"}
+            {d.options.use_profile ? "あり" : "なし"} ／ 参考記事の年代：
+            {d.options.years ? `${d.options.years[0]}〜${d.options.years[1]} 年` : "全期間"}
           </p>
           <button onClick={() => setEditingBrief(true)}>依頼を変える</button>
         </>
@@ -235,7 +250,7 @@ export function DraftPage({ id }: { id: string }) {
           下書きを削除
         </button>
       </p>
-    </>
+    </Articles.Provider>
   );
 }
 
@@ -362,6 +377,17 @@ function PlanEditor({ initial, onSave, onCancel, busy }: { initial: Plan; onSave
   );
 }
 
+function RefNames({ refs }: { refs?: [string, string[]][] }) {
+  const { title } = useContext(Articles);
+  if (!refs?.length) return null;
+  return (
+    <div className="muted">
+      参考：
+      {refs.map(([aid, a]) => `${title(aid)}${a.length ? `（${a.map((x) => ASPECTS[x]).join("・")}）` : ""}`).join("、")}
+    </div>
+  );
+}
+
 function OutlineView({ sections }: { sections: Section[] }) {
   const total = sections.reduce((n, s) => n + s.length, 0);
   return (
@@ -369,6 +395,7 @@ function OutlineView({ sections }: { sections: Section[] }) {
       {sections.map((s, i) => (
         <div key={i} style={{ marginBottom: 6 }}>
           <strong>{s.heading ? `## ${s.heading}` : "（見出しなしの導入）"}</strong> <span className="muted">{s.role} ・ {s.length} 字</span>
+          <RefNames refs={s.refs} />
           <ul style={{ margin: 0 }}>
             {s.points.map((p, j) => (
               <li key={j}>{p}</li>
@@ -421,6 +448,7 @@ function OutlineEditor({ initial, onSave, onCancel, busy }: { initial: { section
           <textarea rows={3} value={s.pointsText} onChange={(e) => set(i, { pointsText: e.target.value })} />
           <label>目安の文字数</label>
           <input type="number" min={0} step={50} value={s.length} onChange={(e) => set(i, { length: Number(e.target.value) })} />
+          <SectionRefs refs={s.refs ?? []} onChange={(refs) => set(i, { refs })} total={new Set(secs.flatMap((x) => (x.refs ?? []).map(([aid]) => aid))).size} />
         </div>
       ))}
       <button type="button" onClick={() => setSecs([...secs, { heading: "", role: "", points: [], length: 200, pointsText: "" }])}>
@@ -457,5 +485,44 @@ function Save({ busy, onSave, onCancel }: { busy: boolean; onSave: () => void; o
       </button>
       <button onClick={onCancel}>やめる</button>
     </div>
+  );
+}
+
+/** The articles one section should follow, and in what (章単位の参考記事). */
+function SectionRefs({ refs, onChange, total }: { refs: [string, string[]][]; onChange: (r: [string, string[]][]) => void; total: number }) {
+  const { choices, title } = useContext(Articles);
+  const open = choices.filter((c) => !refs.some(([aid]) => aid === c.id));
+  const full = refs.length >= MAX_SECTION_REFS || total >= MAX_OUTLINE_REFS;
+  const toggle = (k: number, a: string) =>
+    onChange(refs.map(([aid, as], j) => (j === k ? [aid, as.includes(a) ? as.filter((x) => x !== a) : [...as, a]] : [aid, as])));
+  return (
+    <>
+      <label>この章で手本にする記事（任意。1 章 {MAX_SECTION_REFS} 本、全体で {MAX_OUTLINE_REFS} 本まで）</label>
+      {refs.map(([aid, as], k) => (
+        <div className="row" key={aid}>
+          {title(aid)}
+          {Object.entries(ASPECTS).map(([a, label]) => (
+            <label key={a} className="row" style={{ margin: 0 }}>
+              <input type="checkbox" checked={as.includes(a)} onChange={() => toggle(k, a)} />
+              {label}
+            </label>
+          ))}
+          <button type="button" onClick={() => onChange(refs.filter((_, j) => j !== k))}>
+            外す
+          </button>
+        </div>
+      ))}
+      {!full && open.length > 0 && (
+        <select value="" onChange={(e) => e.target.value && onChange([...refs, [e.target.value, []]])} style={{ width: "auto" }}>
+          <option value="">記事を足す…</option>
+          {open.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.title}
+            </option>
+          ))}
+        </select>
+      )}
+      {!full && !open.length && <p className="muted">候補は過去記事調査の記事と、記事ライブラリで「参考にする」を押した記事です。</p>}
+    </>
   );
 }

@@ -19,6 +19,7 @@ import {
   checkOutline,
   checkPlan,
   type Outline,
+  outlineRefs,
   outlineStagePrompt,
   PLAN_CANDIDATES,
   type Plan,
@@ -48,6 +49,8 @@ export interface Options {
   use_profile: boolean;
   mode: number | null;
   pinned: [string, string[]][];
+  /** 年代: references chosen from articles published in [from, to]; null: every year. */
+  years: [number, number] | null;
 }
 
 interface DraftRow {
@@ -145,11 +148,18 @@ function checkOptions(o: Partial<Options> | undefined): Options {
   }
   const mode = o?.mode ?? null;
   if (mode !== null && !Number.isInteger(mode)) throw new RegistryError("mode must be a cluster index or null", 400);
-  return { use_profile: o?.use_profile ?? true, mode, pinned };
+  const years = o?.years ?? null;
+  if (
+    years !== null &&
+    !(Array.isArray(years) && years.length === 2 && years.every((y) => Number.isInteger(y) && y >= 1990 && y <= 2100) && years[0] <= years[1])
+  ) {
+    throw new RegistryError("years must be [from, to] (1990-2100, from <= to) or null", 400);
+  }
+  return { use_profile: o?.use_profile ?? true, mode, pinned, years };
 }
 
 function promptOptions(o: Options): PromptOptions {
-  return { useProfile: o.use_profile, mode: o.mode, pinned: o.pinned };
+  return { useProfile: o.use_profile, mode: o.mode, pinned: o.pinned, years: o.years ?? null };
 }
 
 // -- reading ------------------------------------------------------------------------------
@@ -425,7 +435,7 @@ function parse(kind: Kind, text: string): unknown[] {
     throw new ParseError(`the model's ${kind} is not JSON`);
   }
   try {
-    if (kind === "outline") return [checkOutline(data)];
+    if (kind === "outline") return [checkOutline(data, false)]; // only the author attaches references
     const cands = (data as { candidates?: unknown[] }).candidates;
     if (!Array.isArray(cands) || !cands.length) throw new Error("no candidates");
     return cands.map(checkPlan);
@@ -447,7 +457,15 @@ export async function edit(env: Env, id: string, vid: string, content: unknown, 
   let checked;
   try {
     checked = CHECK[v.kind](content);
+    if (v.kind === "outline") {
+      // the sections' articles must be in the draft's artifact
+      const engine = await registry.engineFor(env, d.artifact_id);
+      for (const [aid] of outlineRefs(checked as Outline)) {
+        if (!engine.corpus.some((a) => a.id === aid)) throw new Error(`article ${aid} is not in the draft's artifact`);
+      }
+    }
   } catch (e) {
+    if (e instanceof RegistryError) throw e;
     throw new RegistryError((e as Error).message, 400);
   }
   // an edit keeps what it was made from; to build on a newer plan, generate again

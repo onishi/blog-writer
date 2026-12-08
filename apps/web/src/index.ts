@@ -1,10 +1,13 @@
-// Blog Writer writing service (ROADMAP Phase 5). API only so far: artifact registry and
-// prompt preview. Screens (5-E) and LLM calls come next.
+// Blog Writer writing service (ROADMAP Phase 5). API only so far: the artifact registry,
+// a prompt preview, and drafts written in reviewed stages. Screens (5-E) come next.
 
 import { Hono } from "hono";
 import { makeBrief } from "../../../packages/writing-engine/engine.ts";
 import { requireUser, type User } from "./auth.ts";
 import type { Env } from "./env.ts";
+import * as drafts from "./drafts.ts";
+import { type Kind, ParseError } from "./drafts.ts";
+import { LLMError, provider } from "./llm.ts";
 import * as registry from "./registry.ts";
 import { RegistryError } from "./registry.ts";
 
@@ -14,6 +17,8 @@ export const app = new Hono<App>();
 
 app.onError((err, c) => {
   if (err instanceof RegistryError) return c.json({ error: err.message, details: err.details.slice(0, 20) }, err.status);
+  if (err instanceof LLMError) return c.json({ error: err.message }, err.status);
+  if (err instanceof ParseError) return c.json({ error: err.message }, 502);
   console.error(err);
   return c.json({ error: "internal error" }, 500);
 });
@@ -91,6 +96,39 @@ api.post("/prompt", async (c) => {
     system: p.system,
     user: p.user,
   });
+});
+
+// -- drafts (5-D, ADR 0012) ----------------------------------------------------------------
+
+const body = async <T>(c: { req: { json: <U>() => Promise<U> } }): Promise<T> => {
+  const b = await c.req.json<T>().catch(() => null);
+  if (!b || typeof b !== "object") throw new RegistryError("a JSON object body is required", 400);
+  return b;
+};
+
+api.get("/drafts", async (c) => c.json({ drafts: await drafts.list(c.env) }));
+api.post("/drafts", async (c) => c.json(await drafts.create(c.env, await body(c), actor(c)), 201));
+api.get("/drafts/:id", async (c) => c.json(await drafts.view(c.env, c.req.param("id"))));
+api.delete("/drafts/:id", async (c) => {
+  await drafts.remove(c.env, c.req.param("id"));
+  return c.json({ deleted: c.req.param("id") });
+});
+api.put("/drafts/:id/brief", async (c) => c.json(await drafts.updateBrief(c.env, c.req.param("id"), await body(c), actor(c))));
+api.get("/drafts/:id/research", async (c) => c.json(await drafts.research(c.env, c.req.param("id"))));
+
+api.post("/drafts/:id/:kind{plan|outline|body}/generate", async (c) => {
+  const b = await c.req.json<{ note?: string; candidates?: number }>().catch(() => ({}));
+  const r = await drafts.generate(c.env, provider(c.env), c.req.param("id"), c.req.param("kind") as Kind, b ?? {}, actor(c));
+  return c.json(r, 201);
+});
+api.post("/drafts/:id/versions/:vid/edit", async (c) => {
+  const b = await body<{ content: unknown }>(c);
+  return c.json(await drafts.edit(c.env, c.req.param("id"), c.req.param("vid"), b.content, actor(c)), 201);
+});
+api.post("/drafts/:id/versions/:vid/approve", async (c) => c.json(await drafts.approve(c.env, c.req.param("id"), c.req.param("vid"), actor(c))));
+api.post("/drafts/:id/versions/:vid/reject", async (c) => {
+  const b = await c.req.json<{ note?: string }>().catch(() => ({}) as { note?: string });
+  return c.json(await drafts.reject(c.env, c.req.param("id"), c.req.param("vid"), actor(c), b?.note ?? null));
 });
 
 app.route("/api", api);

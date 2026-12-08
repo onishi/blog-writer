@@ -100,7 +100,7 @@ describe("drafts", () => {
     expect(v.stage).toBe("outline");
     const outline = v.versions.find((x: any) => x.id === o1);
     expect(outline.approved).toBe(true);
-    expect(outline.stale).toContain("no longer the approved");
+    expect(outline.stale).toBe("upstream");
     expect((await post(`/drafts/${d.id}/body/generate`)).status).toBe(409);
     expect((await post(`/drafts/${d.id}/versions/${o1}/approve`)).status).toBe(409);
 
@@ -169,6 +169,35 @@ describe("drafts", () => {
     expect((await json(`/drafts/${d.id}`)).status).toBe(404);
     const left = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM generations) + (SELECT COUNT(*) FROM draft_versions) AS n").first<{ n: number }>();
     expect(left!.n).toBe(0);
+  });
+});
+
+describe("article library", () => {
+  it("lists, searches and shows articles of the active artifact (or the one named)", async () => {
+    const all = await json("/articles");
+    expect(all.status).toBe(200);
+    expect(all.body.artifact_id).toBe(A.id);
+    expect(all.body.articles.length).toBe(Math.min(30, all.body.total));
+    const dates = all.body.articles.map((a: any) => a.published_at ?? "");
+    expect([...dates].sort().reverse()).toEqual(dates);
+    const first = all.body.articles[0];
+    const hit = await json(`/articles?q=${encodeURIComponent(first.title)}&limit=5`);
+    expect(hit.body.articles[0].id).toBe(first.id);
+    expect(hit.body.articles[0].score).toBeGreaterThan(0);
+    const one = await json(`/articles/${first.id}`);
+    expect([...one.body.text].length).toBe(first.chars);
+    expect((await json("/articles/art_nope")).status).toBe(404);
+    expect((await json(`/articles?artifact_id=${B.id}`)).body.artifact_id).toBe(B.id);
+    const prof = await json("/profile");
+    expect(prof.body.clusters.length).toBeGreaterThan(0);
+  });
+
+  it("lists drafts with their stage", async () => {
+    const d = (await post("/drafts", brief)).body;
+    const [p] = (await post(`/drafts/${d.id}/plan/generate`)).body.version_ids;
+    await post(`/drafts/${d.id}/versions/${p}/approve`);
+    const l = (await json("/drafts")).body.drafts;
+    expect(l).toEqual([expect.objectContaining({ id: d.id, theme: "週末の散歩", stage: "outline" })]);
   });
 });
 

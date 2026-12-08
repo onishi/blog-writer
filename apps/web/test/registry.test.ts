@@ -31,7 +31,9 @@ const brief = { theme: "週末の散歩", key_points: ["近所の公園を歩い
 
 beforeEach(async () => {
   // storage is not isolated per test with the plugin's defaults; start each test empty
-  await env.DB.batch([env.DB.prepare("DELETE FROM artifact_events"), env.DB.prepare("DELETE FROM artifacts")]);
+  await env.DB.batch(
+    ["draft_events", "generations", "draft_versions", "drafts", "artifact_events", "artifacts"].map((t) => env.DB.prepare(`DELETE FROM ${t}`)),
+  );
   const listed = await env.ARTIFACTS.list();
   for (const o of listed.objects) await env.ARTIFACTS.delete(o.key);
 });

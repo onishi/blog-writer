@@ -1,0 +1,499 @@
+// Drafts written in stages, each reviewed by the author (ROADMAP Phase 5-D, ADR 0012).
+//
+//   brief -> plan candidates -> (approve one) -> outline -> (approve) -> body -> (approve)
+//
+// - A draft keeps the artifact that was active when it started; switching the active artifact
+//   later does not change it (ROADMAP 5-B).
+// - Nothing is generated from an unapproved stage: an outline needs an approved plan, a body
+//   an approved outline.
+// - Nothing is overwritten. An edit is a new version; approval moves a pointer; a change of
+//   the brief bumps brief_rev. A version made from something no longer current is "stale":
+//   shown as such, never replaced, and it cannot be approved or built on.
+// - Every LLM call is recorded in `generations` with the artifact, model, prompt version,
+//   input hash and references.
+
+import { type Brief, makeBrief, type PromptOptions } from "../../../packages/writing-engine/engine.ts";
+import {
+  bodyStagePrompt,
+  checkBody,
+  checkOutline,
+  checkPlan,
+  type Outline,
+  outlineStagePrompt,
+  PLAN_CANDIDATES,
+  type Plan,
+  planStagePrompt,
+  type StagePrompt,
+} from "../../../packages/writing-engine/stages.ts";
+import type { Env } from "./env.ts";
+import { type LLMRequest, type Provider } from "./llm.ts";
+import * as registry from "./registry.ts";
+import { RegistryError } from "./registry.ts";
+
+export type Kind = "plan" | "outline" | "body";
+const UPSTREAM: Record<Kind, Kind | null> = { plan: null, outline: "plan", body: "outline" };
+const APPROVED = { plan: "approved_plan_id", outline: "approved_outline_id", body: "approved_body_id" } as const;
+const CHECK = { plan: checkPlan, outline: checkOutline, body: checkBody };
+export const STAGES = ["plan", "outline", "body", "proofread"] as const;
+
+export interface BriefInput {
+  theme: string;
+  key_points?: string[];
+  purpose?: string;
+  audience?: string;
+  target_length?: number;
+}
+
+export interface Options {
+  use_profile: boolean;
+  mode: number | null;
+  pinned: [string, string[]][];
+}
+
+interface DraftRow {
+  id: string;
+  brief: string;
+  options: string;
+  brief_rev: number;
+  artifact_id: string;
+  approved_plan_id: string | null;
+  approved_outline_id: string | null;
+  approved_body_id: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface VersionRow {
+  id: string;
+  draft_id: string;
+  kind: Kind;
+  status: "proposed" | "rejected";
+  content: string;
+  brief_rev: number;
+  based_on: string | null;
+  parent_id: string | null;
+  generation_id: string | null;
+  actor: string | null;
+  created_at: string;
+}
+
+// -- ids and small helpers ----------------------------------------------------------------
+
+const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+let lastMs = 0;
+let lastRand = 0n;
+
+/** prefix_<ULID>, time-ordered (monotonic within an isolate), as ids.ulid in Python. */
+export function ulid(prefix: string): string {
+  const ms = Date.now();
+  let rand: bigint;
+  if (ms <= lastMs) {
+    rand = lastRand + 1n;
+  } else {
+    const b = crypto.getRandomValues(new Uint8Array(10));
+    rand = b.reduce((v, x) => (v << 8n) | BigInt(x), 0n);
+    lastMs = ms;
+  }
+  lastRand = rand;
+  let value = (BigInt(Math.max(ms, lastMs)) << 80n) | (rand & ((1n << 80n) - 1n));
+  let s = "";
+  for (let i = 0; i < 26; i++) {
+    s = CROCKFORD[Number(value & 31n)] + s;
+    value >>= 5n;
+  }
+  return `${prefix}_${s}`;
+}
+
+const now = () => new Date().toISOString();
+
+async function sha256(text: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function event(env: Env, draftId: string, action: string, versionId: string | null, actor: string | null, note: string | null = null) {
+  return env.DB.prepare("INSERT INTO draft_events (id, draft_id, action, version_id, actor, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(
+    ulid("dev"),
+    draftId,
+    action,
+    versionId,
+    actor,
+    note,
+    now(),
+  );
+}
+
+export function checkBrief(b: BriefInput): Brief {
+  if (!b || typeof b.theme !== "string") throw new RegistryError("a brief needs a theme", 400);
+  if (b.key_points !== undefined && !(Array.isArray(b.key_points) && b.key_points.every((p) => typeof p === "string"))) {
+    throw new RegistryError("key_points must be a list of strings", 400);
+  }
+  const length = b.target_length ?? 1500;
+  if (!Number.isInteger(length) || length < 200 || length > 20000) throw new RegistryError("target_length must be 200-20000", 400);
+  try {
+    return makeBrief(b.theme, b.key_points ?? [], b.purpose ?? "", b.audience ?? "", length);
+  } catch (e) {
+    throw new RegistryError((e as Error).message, 400);
+  }
+}
+
+function checkOptions(o: Partial<Options> | undefined): Options {
+  const pinned = o?.pinned ?? [];
+  if (!Array.isArray(pinned) || !pinned.every((p) => Array.isArray(p) && typeof p[0] === "string" && Array.isArray(p[1]))) {
+    throw new RegistryError("pinned must be a list of [article id, [aspects]]", 400);
+  }
+  const mode = o?.mode ?? null;
+  if (mode !== null && !Number.isInteger(mode)) throw new RegistryError("mode must be a cluster index or null", 400);
+  return { use_profile: o?.use_profile ?? true, mode, pinned };
+}
+
+function promptOptions(o: Options): PromptOptions {
+  return { useProfile: o.use_profile, mode: o.mode, pinned: o.pinned };
+}
+
+// -- reading ------------------------------------------------------------------------------
+
+async function row(env: Env, id: string): Promise<DraftRow> {
+  const d = await env.DB.prepare("SELECT * FROM drafts WHERE id = ?").bind(id).first<DraftRow>();
+  if (!d) throw new RegistryError(`no draft ${id}`, 404);
+  return d;
+}
+
+async function versions(env: Env, id: string): Promise<VersionRow[]> {
+  return (await env.DB.prepare("SELECT * FROM draft_versions WHERE draft_id = ? ORDER BY created_at, id").bind(id).all<VersionRow>()).results;
+}
+
+/** Why a version cannot be built on, or null if it is current. */
+function staleness(d: DraftRow, byId: Map<string, VersionRow>, v: VersionRow): string | null {
+  if (v.brief_rev !== d.brief_rev) return "the brief changed after it was made";
+  const up = UPSTREAM[v.kind];
+  if (!up) return null;
+  const approvedUp = d[APPROVED[up]];
+  if (v.based_on !== approvedUp) return `made from a ${up} that is no longer the approved one`;
+  const upRow = approvedUp ? byId.get(approvedUp) : undefined;
+  return upRow ? (staleness(d, byId, upRow) && `its ${up} is stale`) : `made from a ${up} that is no longer the approved one`;
+}
+
+/** The draft as the author sees it: each version with whether it is approved or stale. */
+export async function view(env: Env, id: string) {
+  const d = await row(env, id);
+  const vs = await versions(env, id);
+  const byId = new Map(vs.map((v) => [v.id, v]));
+  const shown = vs.map((v) => ({
+    id: v.id,
+    kind: v.kind,
+    status: v.status,
+    approved: d[APPROVED[v.kind]] === v.id,
+    stale: staleness(d, byId, v),
+    content: JSON.parse(v.content),
+    based_on: v.based_on,
+    parent_id: v.parent_id,
+    generation_id: v.generation_id,
+    actor: v.actor,
+    created_at: v.created_at,
+  }));
+  const current = (k: Kind) => {
+    const a = d[APPROVED[k]];
+    return a && !staleness(d, byId, byId.get(a)!) ? a : null;
+  };
+  // the first stage without a current approval is where the author is
+  const stage = !current("plan") ? "plan" : !current("outline") ? "outline" : !current("body") ? "body" : "proofread";
+  const gens = await env.DB.prepare(
+    "SELECT id, kind, artifact_id, provider, model, prompt_version, input_hash, refs, cluster, input_tokens, output_tokens, duration_ms, error, created_at" +
+      " FROM generations WHERE draft_id = ? ORDER BY created_at, id",
+  )
+    .bind(id)
+    .all<Record<string, unknown>>();
+  return {
+    id: d.id,
+    stage,
+    artifact_id: d.artifact_id,
+    brief: JSON.parse(d.brief) as Brief,
+    options: JSON.parse(d.options) as Options,
+    brief_rev: d.brief_rev,
+    approved: { plan: d.approved_plan_id, outline: d.approved_outline_id, body: d.approved_body_id },
+    versions: shown,
+    generations: gens.results.map((g) => ({ ...g, refs: JSON.parse(g.refs as string) })),
+    created_by: d.created_by,
+    created_at: d.created_at,
+    updated_at: d.updated_at,
+  };
+}
+
+export async function list(env: Env) {
+  const { results } = await env.DB.prepare(
+    "SELECT id, brief, artifact_id, approved_plan_id, approved_outline_id, approved_body_id, created_at, updated_at FROM drafts ORDER BY updated_at DESC",
+  ).all<DraftRow>();
+  return results.map((d) => ({ id: d.id, theme: (JSON.parse(d.brief) as Brief).theme, artifact_id: d.artifact_id, updated_at: d.updated_at }));
+}
+
+/** The articles the engine would lend to this draft's prompts, and the writing mode it picks
+ * (過去記事調査). The author checks them and can pin others through the options. */
+export async function research(env: Env, id: string) {
+  const d = await row(env, id);
+  const engine = await registry.engineFor(env, d.artifact_id);
+  const ctx = engine.context(JSON.parse(d.brief) as Brief, promptOptions(JSON.parse(d.options) as Options));
+  const cluster = engine.profile.clusters.find((c) => c.index === ctx.cluster);
+  return {
+    artifact_id: engine.artifactId,
+    cluster: cluster ? { index: cluster.index, name: cluster.name, description: cluster.description } : null,
+    references: ctx.references.map((r) => ({
+      id: r.article.id,
+      title: r.article.title,
+      published_at: r.article.published_at,
+      role: r.role,
+      score: r.score,
+      aspects: r.aspects,
+    })),
+  };
+}
+
+// -- changing -----------------------------------------------------------------------------
+
+/** Start a draft on the active artifact (or the one named). Returns it with the references
+ * the engine would use, so the author can check them before generating (過去記事調査). */
+export async function create(env: Env, input: BriefInput & { options?: Partial<Options>; artifact_id?: string }, actor: string | null) {
+  const brief = checkBrief(input);
+  const options = checkOptions(input.options);
+  const engine = await registry.engineFor(env, input.artifact_id);
+  try {
+    engine.context(brief, promptOptions(options)); // check mode and pinned articles now
+  } catch (e) {
+    throw new RegistryError((e as Error).message, 400);
+  }
+  const id = ulid("dr");
+  const at = now();
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO drafts (id, brief, options, brief_rev, artifact_id, created_by, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?, ?, ?)",
+    ).bind(id, JSON.stringify(brief), JSON.stringify(options), engine.artifactId, actor, at, at),
+    event(env, id, "create", null, actor),
+  ]);
+  return { ...(await view(env, id)), research: await research(env, id) };
+}
+
+/** Change the brief or options. What was made for the old brief stays, marked stale. */
+export async function updateBrief(env: Env, id: string, input: BriefInput & { options?: Partial<Options> }, actor: string | null) {
+  const d = await row(env, id);
+  const brief = checkBrief(input);
+  const options = checkOptions(input.options ?? JSON.parse(d.options));
+  const engine = await registry.engineFor(env, d.artifact_id);
+  try {
+    engine.context(brief, promptOptions(options));
+  } catch (e) {
+    throw new RegistryError((e as Error).message, 400);
+  }
+  if (JSON.stringify(brief) === d.brief && JSON.stringify(options) === d.options) return view(env, id);
+  await env.DB.batch([
+    env.DB.prepare("UPDATE drafts SET brief = ?, options = ?, brief_rev = brief_rev + 1, updated_at = ? WHERE id = ?").bind(
+      JSON.stringify(brief),
+      JSON.stringify(options),
+      now(),
+      id,
+    ),
+    event(env, id, "brief", null, actor),
+  ]);
+  return view(env, id);
+}
+
+/** The approved, current version of a stage, or why there is none. */
+async function approvedContent<T>(env: Env, d: DraftRow, kind: Kind): Promise<{ id: string; content: T }> {
+  const vs = await versions(env, d.id);
+  const byId = new Map(vs.map((v) => [v.id, v]));
+  const a = d[APPROVED[kind]];
+  if (!a) throw new RegistryError(`approve a ${kind} first`);
+  const why = staleness(d, byId, byId.get(a)!);
+  if (why) throw new RegistryError(`the approved ${kind} is stale (${why}); approve a current one first`);
+  return { id: a, content: JSON.parse(byId.get(a)!.content) as T };
+}
+
+/** Generate the next versions of a stage with the draft's own artifact. */
+export async function generate(
+  env: Env,
+  llm: Provider,
+  id: string,
+  kind: Kind,
+  opts: { note?: string; candidates?: number },
+  actor: string | null,
+) {
+  const d = await row(env, id);
+  const brief = JSON.parse(d.brief) as Brief;
+  const options = promptOptions(JSON.parse(d.options) as Options);
+  const engine = await registry.engineFor(env, d.artifact_id); // the draft's artifact, not the active one
+  const note = typeof opts.note === "string" ? opts.note.slice(0, 2000) : undefined;
+
+  let prompt: StagePrompt;
+  let basedOn: string | null = null;
+  const hints: LLMRequest["hints"] = { theme: brief.theme, keyPoints: brief.key_points, targetLength: brief.target_length };
+  if (kind === "plan") {
+    const n = opts.candidates ?? PLAN_CANDIDATES;
+    if (!Number.isInteger(n) || n < 1 || n > 5) throw new RegistryError("candidates must be 1-5", 400);
+    const rejected = (await versions(env, id)).filter((v) => v.kind === "plan" && v.status === "rejected" && v.brief_rev === d.brief_rev);
+    const rounds = (await env.DB.prepare("SELECT COUNT(*) AS n FROM generations WHERE draft_id = ? AND kind = 'plan'").bind(id).first<{ n: number }>())!.n;
+    prompt = planStagePrompt(engine, brief, { ...options, candidates: n, rejected: rejected.map((v) => (JSON.parse(v.content) as Plan).title), note });
+    Object.assign(hints, { candidates: n, round: rounds + 1 });
+  } else if (kind === "outline") {
+    const plan = await approvedContent<Plan>(env, d, "plan");
+    basedOn = plan.id;
+    prompt = outlineStagePrompt(engine, brief, plan.content, { ...options, note });
+    hints.plan = plan.content;
+  } else {
+    const outline = await approvedContent<Outline>(env, d, "outline");
+    const plan = await approvedContent<Plan>(env, d, "plan");
+    basedOn = outline.id;
+    prompt = bodyStagePrompt(engine, brief, plan.content, outline.content, { ...options, note });
+    Object.assign(hints, { plan: plan.content, outline: outline.content });
+  }
+
+  const genId = ulid("gen");
+  const refs = prompt.references.map((r) => ({ id: r.article.id, title: r.article.title, role: r.role, aspects: r.aspects }));
+  const inputHash = await sha256(JSON.stringify({ model: llm.model, v: prompt.promptVersion, s: prompt.system, u: prompt.user, j: prompt.schema }));
+  const record = (out: { output?: string; error?: string; res?: Awaited<ReturnType<Provider["complete"]>>; ms: number }) =>
+    env.DB.prepare(
+      "INSERT INTO generations (id, draft_id, kind, artifact_id, provider, model, prompt_version, input_hash, refs, cluster, output," +
+        " input_tokens, output_tokens, stop_reason, duration_ms, error, actor, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ).bind(
+      genId,
+      id,
+      kind,
+      engine.artifactId,
+      llm.name,
+      out.res?.model ?? llm.model,
+      prompt.promptVersion,
+      inputHash,
+      JSON.stringify(refs),
+      prompt.cluster,
+      out.output ?? null,
+      out.res?.inputTokens ?? null,
+      out.res?.outputTokens ?? null,
+      out.res?.stopReason ?? null,
+      out.ms,
+      out.error ?? null,
+      actor,
+      now(),
+    );
+
+  const started = Date.now();
+  let res;
+  let contents: unknown[];
+  try {
+    res = await llm.complete({ kind, system: prompt.system, user: prompt.user, schema: prompt.schema, hints });
+    contents = parse(kind, res.text);
+  } catch (e) {
+    await record({ error: (e as Error).message, res, output: res?.text, ms: Date.now() - started }).run();
+    throw e;
+  }
+  const at = now();
+  const versionIds = contents.map(() => ulid("dv"));
+  await env.DB.batch([
+    record({ res, output: res.text, ms: Date.now() - started }),
+    ...contents.map((c, i) =>
+      env.DB.prepare(
+        "INSERT INTO draft_versions (id, draft_id, kind, status, content, brief_rev, based_on, parent_id, generation_id, actor, created_at)" +
+          " VALUES (?, ?, ?, 'proposed', ?, ?, ?, NULL, ?, ?, ?)",
+      ).bind(versionIds[i], id, kind, JSON.stringify(c), d.brief_rev, basedOn, genId, actor, at),
+    ),
+    event(env, id, "generate", null, actor, `${kind}: ${genId}`),
+    env.DB.prepare("UPDATE drafts SET updated_at = ? WHERE id = ?").bind(at, id),
+  ]);
+  return { generation_id: genId, version_ids: versionIds, draft: await view(env, id) };
+}
+
+export class ParseError extends Error {}
+
+/** The model's answer as checked contents (plans: one per candidate). */
+function parse(kind: Kind, text: string): unknown[] {
+  if (kind === "body") return [checkBody({ markdown: text })];
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new ParseError(`the model's ${kind} is not JSON`);
+  }
+  try {
+    if (kind === "outline") return [checkOutline(data)];
+    const cands = (data as { candidates?: unknown[] }).candidates;
+    if (!Array.isArray(cands) || !cands.length) throw new Error("no candidates");
+    return cands.map(checkPlan);
+  } catch (e) {
+    throw new ParseError(`the model's ${kind} does not fit: ${(e as Error).message}`);
+  }
+}
+
+async function version(env: Env, draftId: string, vid: string): Promise<VersionRow> {
+  const v = await env.DB.prepare("SELECT * FROM draft_versions WHERE id = ? AND draft_id = ?").bind(vid, draftId).first<VersionRow>();
+  if (!v) throw new RegistryError(`no version ${vid} in draft ${draftId}`, 404);
+  return v;
+}
+
+/** The author's edit: a new version made from `vid`, for the current brief. */
+export async function edit(env: Env, id: string, vid: string, content: unknown, actor: string | null) {
+  const d = await row(env, id);
+  const v = await version(env, id, vid);
+  let checked;
+  try {
+    checked = CHECK[v.kind](content);
+  } catch (e) {
+    throw new RegistryError((e as Error).message, 400);
+  }
+  // an edit keeps what it was made from; to build on a newer plan, generate again
+  const nid = ulid("dv");
+  const at = now();
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO draft_versions (id, draft_id, kind, status, content, brief_rev, based_on, parent_id, generation_id, actor, created_at)" +
+        " VALUES (?, ?, ?, 'proposed', ?, ?, ?, ?, NULL, ?, ?)",
+    ).bind(nid, id, v.kind, JSON.stringify(checked), d.brief_rev, v.based_on, v.id, actor, at),
+    event(env, id, "edit", nid, actor),
+    env.DB.prepare("UPDATE drafts SET updated_at = ? WHERE id = ?").bind(at, id),
+  ]);
+  return { version_id: nid, draft: await view(env, id) };
+}
+
+/** Approve a version: it becomes the one the next stage is built from. Only current ones. */
+export async function approve(env: Env, id: string, vid: string, actor: string | null) {
+  const d = await row(env, id);
+  const v = await version(env, id, vid);
+  if (v.status === "rejected") throw new RegistryError(`${vid} was rejected; edit it to make a new version`);
+  const byId = new Map((await versions(env, id)).map((x) => [x.id, x]));
+  const why = staleness(d, byId, v);
+  if (why) throw new RegistryError(`${vid} is stale (${why})`);
+  const col = APPROVED[v.kind];
+  // only if nothing moved since we read it, so a concurrent change is not lost
+  const res = await env.DB.batch([
+    env.DB.prepare(`UPDATE drafts SET ${col} = ?, updated_at = ? WHERE id = ? AND brief_rev = ? AND ${col} IS ?`).bind(
+      vid,
+      now(),
+      id,
+      d.brief_rev,
+      d[col],
+    ),
+    event(env, id, "approve", vid, actor),
+  ]);
+  if (!res[0].meta.changes) throw new RegistryError("the draft changed meanwhile; reload and try again");
+  return view(env, id);
+}
+
+export async function reject(env: Env, id: string, vid: string, actor: string | null, note: string | null = null) {
+  const d = await row(env, id);
+  const v = await version(env, id, vid);
+  if (d[APPROVED[v.kind]] === vid) throw new RegistryError(`${vid} is the approved ${v.kind}; approve another first`);
+  await env.DB.batch([
+    env.DB.prepare("UPDATE draft_versions SET status = 'rejected' WHERE id = ?").bind(vid),
+    event(env, id, "reject", vid, actor, note),
+    env.DB.prepare("UPDATE drafts SET updated_at = ? WHERE id = ?").bind(now(), id),
+  ]);
+  return view(env, id);
+}
+
+/** Delete a draft and everything made for it (SPEC §6: a way to delete personal data). */
+export async function remove(env: Env, id: string) {
+  await row(env, id);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM draft_events WHERE draft_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM generations WHERE draft_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM draft_versions WHERE draft_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM drafts WHERE id = ?").bind(id),
+  ]);
+}

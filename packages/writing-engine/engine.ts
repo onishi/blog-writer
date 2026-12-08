@@ -126,6 +126,14 @@ export interface PromptOptions {
   excludeArticle?: string | null;
 }
 
+export interface Context {
+  systemExtra: string;
+  parts: string[];
+  references: Reference[];
+  cluster: number | null;
+  renderVersion: string;
+}
+
 export interface Prompt {
   system: string;
   user: string;
@@ -493,8 +501,12 @@ export class WritingEngine {
     return { references: chosen, cluster };
   }
 
-  /** The prompt for a brief, as generate.write (or, with exclude, generate.run) builds it. */
-  prompt(brief: Brief, opts: PromptOptions = {}): Prompt {
+  /**
+   * The profile and the reference excerpts for a brief: what every prompt about it shares.
+   * `parts` are the user-message blocks before the brief; `systemExtra` the system text that
+   * goes with them.
+   */
+  context(brief: Brief, opts: PromptOptions = {}): Context {
     const useProfile = opts.useProfile ?? true;
     const mode = useProfile ? (opts.mode ?? null) : null;
     if (mode !== null && !this.profile.clusters.some((c) => c.index === mode)) {
@@ -511,7 +523,6 @@ export class WritingEngine {
       exclude: new Set(opts.exclude ?? []),
       theme: brief.theme,
     });
-    const system = SYSTEM_BASE + (references.length ? SYSTEM_REFS : "") + (useProfile ? SYSTEM_PROFILE : "");
     const parts: string[] = [];
     if (useProfile) {
       parts.push(`<profile>\n${renderProfile(this.profile, mode, opts.excludeArticle ?? null)}\n</profile>`);
@@ -522,14 +533,27 @@ export class WritingEngine {
       const body = maskFacts(excerpt(ref.article.text), brief, this.common);
       parts.push(`<reference id="R${i + 1}" title="${title}">${how}\n${body}\n</reference>`);
     });
+    return {
+      systemExtra: (references.length ? SYSTEM_REFS : "") + (useProfile ? SYSTEM_PROFILE : ""),
+      parts,
+      references,
+      cluster,
+      renderVersion: useProfile ? "+" + RENDER_VERSION : "",
+    };
+  }
+
+  /** The prompt for a brief, as generate.write (or, with exclude, generate.run) builds it. */
+  prompt(brief: Brief, opts: PromptOptions = {}): Prompt {
+    const ctx = this.context(brief, opts);
+    const parts = [...ctx.parts];
     parts.push("<brief>\n" + briefPrompt(brief) + "</brief>");
     parts.push("上の依頼（<brief>）について、この書き手として記事を書いてください。");
     return {
-      system,
+      system: SYSTEM_BASE + ctx.systemExtra,
       user: parts.join("\n\n"),
-      promptVersion: GENERATE_PROMPT_VERSION + (useProfile ? "+" + RENDER_VERSION : ""),
-      references,
-      cluster,
+      promptVersion: GENERATE_PROMPT_VERSION + ctx.renderVersion,
+      references: ctx.references,
+      cluster: ctx.cluster,
     };
   }
 }

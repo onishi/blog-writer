@@ -13,5 +13,5 @@
     "allowImportingTsExtensions": true,
     "skipLibCheck": true
   },
-  "include": ["src", "test", "../../packages/writing-engine/engine.ts"]
+  "include": ["src", "test", "../../packages/writing-engine/engine.ts", "../../packages/writing-engine/stages.ts"]
 }

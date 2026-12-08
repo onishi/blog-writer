@@ -2,7 +2,7 @@
 
 自分の過去のブログ記事から文体と編集方針を学び、自分らしい文章を書く手伝いをするツールです。記事を代わりに書く AI ではなく、「自分の文章を書く能力」を持つ AI を育てることを目指しています。
 
-> **現在の状態：Phase 5（執筆サービス）の途中。成果物の登録・切り替えの API まで（手元で動作。Cloudflare には未配置）**
+> **現在の状態：Phase 5（執筆サービス）の途中。成果物の登録・切り替えと、企画 → 構成 → 本文を段階ごとに承認して書く API まで（手元で動作。Cloudflare には未配置。画面はまだない）**
 > 使えるのはローカルの CLI だけです。はてなブログの記事から文体プロファイルを作り、自分の依頼で記事を書かせ、通常の LLM や過去記事だけの場合と比べられます。プロファイルの改善案は比べてから有効にし、学習の結果を検証できる成果物として書き出せます。執筆画面はまだありません。今後の予定は [docs/ROADMAP.md](docs/ROADMAP.md) を見てください。
 
 ## できること（Phase 4 まで）
@@ -300,9 +300,27 @@ bw remote list
 ```
 
 - 送っても、すぐには執筆に使われません。`bw remote activate` で切り替えます。検証に通らなかった版は有効にできず、今の版がそのまま残ります。
-- `POST /api/prompt` に依頼（`theme`、`key_points` など）を送ると、有効な版で組み立てたプロンプトが返ります。LLM はまだ呼びません。
+- `POST /api/prompt` に依頼（`theme`、`key_points` など）を送ると、有効な版で組み立てたプロンプトが返ります。LLM は呼びません。
 - Cloudflare に置いたあとは、Cloudflare Access でログインします。CLI は Access のサービストークンを `BW_ACCESS_CLIENT_ID`・`BW_ACCESS_CLIENT_SECRET` から読みます。詳しくは [docs/adr/0011-writing-service-registry-and-login.md](docs/adr/0011-writing-service-registry-and-login.md) にあります。
 - 手元の模擬環境のデータは `apps/web/.wrangler/` に残ります。Git には入りません。
+
+### 企画 → 構成 → 本文を段階ごとに書く（API）
+
+下書きは、段階ごとに本人が承認してから次へ進みます。画面（5-E）はまだないので、API を直接呼びます。
+
+| 操作 | API |
+|---|---|
+| 下書きを作る（このとき有効な成果物の版に固定。使う参考記事も返る） | `POST /api/drafts`（`theme`、`key_points`、`purpose`、`audience`、`target_length`、`options`） |
+| 企画の候補を出す（既定で 3 案。`note` で要望、`candidates` で数） | `POST /api/drafts/ID/plan/generate` |
+| 構成を出す（承認した企画から） | `POST /api/drafts/ID/outline/generate` |
+| 本文を書く（承認した企画と構成から） | `POST /api/drafts/ID/body/generate` |
+| 承認・却下・編集（編集は新しい版になる） | `POST /api/drafts/ID/versions/VID/approve`・`reject`・`edit` |
+| 依頼を変える（それまでの版は「古い」になる） | `PUT /api/drafts/ID/brief` |
+| 状態・各版・生成の記録を見る／削除する | `GET`／`DELETE /api/drafts/ID` |
+
+- 承認していない段階からは次を作りません。上流を変えると下流は「古い」と表示され、消えも上書きもされません。詳しくは [docs/adr/0012-drafts-and-staged-generation.md](docs/adr/0012-drafts-and-staged-generation.md) にあります。
+- LLM は Gemini を使います。手元で試すときは、`AUTH_MODE=local`・`GEMINI_API_KEY=…` を Git の外のファイルに書いて `npm run dev -- --env-file <そのファイル>` で渡すか、`.dev.vars` に `LLM_PROVIDER=fake` と書いて LLM を呼ばずに試します。Cloudflare では `wrangler secret put GEMINI_API_KEY` で置きます。
+- 生成のたびに、依頼・承認済みの企画と構成・参考記事の抜粋が Gemini に送られます。
 
 ## コマンド
 

@@ -26,7 +26,7 @@ export default defineConfig(async () => {
       cloudflareTest({
         wrangler: { configPath: "./wrangler.jsonc" },
         miniflare: {
-          bindings: { TEST_MIGRATIONS: migrations, FIXTURE_ARTIFACTS: fixtureArtifacts(), AUTH_MODE: "local" },
+          bindings: { TEST_MIGRATIONS: migrations, FIXTURE_ARTIFACTS: fixtureArtifacts(), AUTH_MODE: "local", LLM_PROVIDER: "fake" },
         },
       }),
     ],

@@ -164,15 +164,24 @@ async function versions(env: Env, id: string): Promise<VersionRow[]> {
   return (await env.DB.prepare("SELECT * FROM draft_versions WHERE draft_id = ? ORDER BY created_at, id").bind(id).all<VersionRow>()).results;
 }
 
-/** Why a version cannot be built on, or null if it is current. */
-function staleness(d: DraftRow, byId: Map<string, VersionRow>, v: VersionRow): string | null {
-  if (v.brief_rev !== d.brief_rev) return "the brief changed after it was made";
+/** Why a version cannot be built on, or null if it is current:
+ * "brief" (made for an older brief), "upstream" (made from a plan/outline that is no longer
+ * the approved one) or "upstream_stale" (its approved upstream is stale itself). */
+export type Stale = "brief" | "upstream" | "upstream_stale";
+const STALE_TEXT: Record<Stale, string> = {
+  brief: "the brief changed after it was made",
+  upstream: "made from a version upstream that is no longer the approved one",
+  upstream_stale: "the approved version upstream is stale",
+};
+
+function staleness(d: DraftRow, byId: Map<string, VersionRow>, v: VersionRow): Stale | null {
+  if (v.brief_rev !== d.brief_rev) return "brief";
   const up = UPSTREAM[v.kind];
   if (!up) return null;
   const approvedUp = d[APPROVED[up]];
-  if (v.based_on !== approvedUp) return `made from a ${up} that is no longer the approved one`;
   const upRow = approvedUp ? byId.get(approvedUp) : undefined;
-  return upRow ? (staleness(d, byId, upRow) && `its ${up} is stale`) : `made from a ${up} that is no longer the approved one`;
+  if (v.based_on !== approvedUp || !upRow) return "upstream";
+  return staleness(d, byId, upRow) ? "upstream_stale" : null;
 }
 
 /** The draft as the author sees it: each version with whether it is approved or stale. */
@@ -222,10 +231,14 @@ export async function view(env: Env, id: string) {
 }
 
 export async function list(env: Env) {
-  const { results } = await env.DB.prepare(
-    "SELECT id, brief, artifact_id, approved_plan_id, approved_outline_id, approved_body_id, created_at, updated_at FROM drafts ORDER BY updated_at DESC",
-  ).all<DraftRow>();
-  return results.map((d) => ({ id: d.id, theme: (JSON.parse(d.brief) as Brief).theme, artifact_id: d.artifact_id, updated_at: d.updated_at }));
+  const { results } = await env.DB.prepare("SELECT id FROM drafts ORDER BY updated_at DESC").all<{ id: string }>();
+  // a personal service has few drafts; the stage comes from the same rules as the draft view
+  return Promise.all(
+    results.map(async ({ id }) => {
+      const v = await view(env, id);
+      return { id, theme: v.brief.theme, stage: v.stage, artifact_id: v.artifact_id, updated_at: v.updated_at };
+    }),
+  );
 }
 
 /** The articles the engine would lend to this draft's prompts, and the writing mode it picks
@@ -304,7 +317,7 @@ async function approvedContent<T>(env: Env, d: DraftRow, kind: Kind): Promise<{ 
   const a = d[APPROVED[kind]];
   if (!a) throw new RegistryError(`approve a ${kind} first`);
   const why = staleness(d, byId, byId.get(a)!);
-  if (why) throw new RegistryError(`the approved ${kind} is stale (${why}); approve a current one first`);
+  if (why) throw new RegistryError(`the approved ${kind} is stale (${STALE_TEXT[why]}); approve a current one first`);
   return { id: a, content: JSON.parse(byId.get(a)!.content) as T };
 }
 
@@ -458,7 +471,7 @@ export async function approve(env: Env, id: string, vid: string, actor: string |
   if (v.status === "rejected") throw new RegistryError(`${vid} was rejected; edit it to make a new version`);
   const byId = new Map((await versions(env, id)).map((x) => [x.id, x]));
   const why = staleness(d, byId, v);
-  if (why) throw new RegistryError(`${vid} is stale (${why})`);
+  if (why) throw new RegistryError(`${vid} is stale (${STALE_TEXT[why]})`);
   const col = APPROVED[v.kind];
   // only if nothing moved since we read it, so a concurrent change is not lost
   const res = await env.DB.batch([

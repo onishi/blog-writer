@@ -1,0 +1,101 @@
+import { useState } from "react";
+import { ASPECTS, type Pick } from "../api.ts";
+import { useApi } from "../hooks.tsx";
+
+export interface BriefValue {
+  theme: string;
+  key_points: string[];
+  purpose: string;
+  audience: string;
+  target_length: number;
+  options: { use_profile: boolean; mode: number | null; pinned: [string, string[]][] };
+}
+
+/** The brief and its options, for a new draft and for changing one. */
+export function BriefForm(props: {
+  initial?: Partial<BriefValue>;
+  picks: Pick[];
+  onPicks?: (p: Pick[]) => void;
+  submit: string;
+  busy: boolean;
+  onSubmit: (v: BriefValue) => void;
+  artifactId?: string;
+}) {
+  const i = props.initial ?? {};
+  const [theme, setTheme] = useState(i.theme ?? "");
+  const [points, setPoints] = useState((i.key_points ?? []).join("\n"));
+  const [purpose, setPurpose] = useState(i.purpose && i.purpose !== "（指定なし）" ? i.purpose : "");
+  const [audience, setAudience] = useState(i.audience && i.audience !== "（指定なし）" ? i.audience : "");
+  const [length, setLength] = useState(i.target_length ?? 1500);
+  const [useProfile, setUseProfile] = useState(i.options?.use_profile ?? true);
+  const [mode, setMode] = useState<number | null>(i.options?.mode ?? null);
+  const profile = useApi<{ clusters: { index: number; name: string }[] }>(`/profile${props.artifactId ? `?artifact_id=${props.artifactId}` : ""}`);
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        props.onSubmit({
+          theme,
+          key_points: points.split("\n").map((p) => p.trim()).filter(Boolean),
+          purpose,
+          audience,
+          target_length: Number(length),
+          options: { use_profile: useProfile, mode: useProfile ? mode : null, pinned: props.picks.map((p) => [p.id, p.aspects]) },
+        });
+      }}
+    >
+      <label>テーマ（必須）</label>
+      <input value={theme} onChange={(e) => setTheme(e.target.value)} required />
+      <label>盛り込む事実・体験・箇条書き（1 行に 1 つ、この順に）。ここにない事実は書かせません</label>
+      <textarea rows={5} value={points} onChange={(e) => setPoints(e.target.value)} />
+      <div className="grid">
+        <div>
+          <label>目的</label>
+          <input value={purpose} onChange={(e) => setPurpose(e.target.value)} />
+        </div>
+        <div>
+          <label>想定読者</label>
+          <input value={audience} onChange={(e) => setAudience(e.target.value)} />
+        </div>
+        <div>
+          <label>目安の文字数</label>
+          <input type="number" min={200} max={20000} step={100} value={length} onChange={(e) => setLength(Number(e.target.value))} />
+        </div>
+        <div>
+          <label>書き方のモード</label>
+          <select value={mode ?? ""} disabled={!useProfile} onChange={(e) => setMode(e.target.value === "" ? null : Number(e.target.value))}>
+            <option value="">おまかせ（参考記事から選ぶ）</option>
+            {profile.data?.clusters.map((c) => (
+              <option key={c.index} value={c.index}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <label className="row">
+        <input type="checkbox" checked={useProfile} onChange={(e) => setUseProfile(e.target.checked)} />
+        文体プロファイルを使う
+      </label>
+      <label>参考にする記事（記事ライブラリで選ぶ）</label>
+      {!props.picks.length && <p className="muted">指定なし（関連する記事を自動で選びます）</p>}
+      {props.picks.map((p) => (
+        <div className="row" key={p.id}>
+          {p.title}
+          <span className="muted">{p.aspects.length ? p.aspects.map((a) => ASPECTS[a]).join("・") : "全体"}</span>
+          {props.onPicks && (
+            <button type="button" onClick={() => props.onPicks!(props.picks.filter((x) => x.id !== p.id))}>
+              外す
+            </button>
+          )}
+        </div>
+      ))}
+      <p>
+        <button className="primary" disabled={props.busy || !theme.trim()}>
+          {props.busy ? "処理中…" : props.submit}
+        </button>
+      </p>
+    </form>
+  );
+}

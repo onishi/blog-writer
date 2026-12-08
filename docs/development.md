@@ -40,7 +40,7 @@ datasets/ models/ evaluations/   実データ（Git 管理外）
 docs/                      仕様・計画・ADR・報告
 ```
 
-`apps/web/` は執筆サービス（Hono / Workers / D1 / R2）。`npm test` は Workers の実行環境を手元で動かして試す（ADR 0011）。テストの LLM は `fake`（ADR 0012）。Node は 22.18 以上（TypeScript をそのまま実行するため。CI は 24）。
+`apps/web/` は執筆サービス（Hono / Workers / D1 / R2）。`npm test` は Workers の実行環境を手元で動かして試す（ADR 0011）。テストの LLM は `fake`（ADR 0012）。画面は `ui/`（React / Vite）で、`npm run build` で `dist/` に出す（ADR 0013）。Node は 22.18 以上（TypeScript をそのまま実行するため。CI は 24）。
 
 ## セットアップとテスト
 

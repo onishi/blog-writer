@@ -1,0 +1,461 @@
+import { useState } from "react";
+import { api, ASPECTS, type Pick, STAGE_LABELS } from "../api.ts";
+import { Err, useAction, useApi } from "../hooks.tsx";
+import { BriefForm, type BriefValue } from "./BriefForm.tsx";
+
+type Kind = "plan" | "outline" | "body";
+interface Plan {
+  title: string;
+  angle: string;
+  claim: string;
+}
+interface Section {
+  heading: string;
+  role: string;
+  points: string[];
+  length: number;
+}
+interface Version {
+  id: string;
+  kind: Kind;
+  status: "proposed" | "rejected";
+  approved: boolean;
+  stale: "brief" | "upstream" | "upstream_stale" | null;
+  content: any;
+  parent_id: string | null;
+  generation_id: string | null;
+  created_at: string;
+}
+interface Ref {
+  id: string;
+  title: string;
+  role: string;
+  aspects: string[];
+  published_at?: string | null;
+}
+interface Generation {
+  id: string;
+  kind: Kind;
+  artifact_id: string;
+  model: string;
+  prompt_version: string;
+  refs: Ref[];
+  input_tokens: number | null;
+  output_tokens: number | null;
+  duration_ms: number;
+  error: string | null;
+  created_at: string;
+}
+interface View {
+  id: string;
+  stage: string;
+  artifact_id: string;
+  brief: Omit<BriefValue, "options">;
+  options: BriefValue["options"];
+  brief_rev: number;
+  versions: Version[];
+  generations: Generation[];
+}
+
+const STALE: Record<string, string> = {
+  brief: "依頼を変える前に作ったものです。編集すると、今の依頼の版として作り直せます。",
+  upstream: "元にした上流（企画または構成）が、今は承認されていません。今の承認済みのものから出し直すか、元のものを承認し直してください。",
+  upstream_stale: "元にした上流（企画または構成）が古くなっています。上流から順に承認し直してください。",
+};
+
+const ROLE: Record<string, string> = { related: "関連", cluster: "同じモードの代表", recent: "最新", pinned: "指定" };
+const KINDS: Kind[] = ["plan", "outline", "body"];
+
+export function DraftPage({ id }: { id: string }) {
+  const draft = useApi<View>(`/drafts/${id}`);
+  const research = useApi<{ cluster: { name: string; description: string } | null; references: Ref[] }>(`/drafts/${id}/research`);
+  const [editingBrief, setEditingBrief] = useState(false);
+  const act = useAction();
+  const d = draft.data;
+  if (draft.error) return <Err error={draft.error} />;
+  if (!d) return <p className="muted">読み込み中…</p>;
+
+  const apply = (v: View) => draft.setData(v);
+  const current = (k: Kind) => d.versions.find((v) => v.kind === k && v.approved && !v.stale);
+  const stageIndex = KINDS.indexOf(d.stage as Kind);
+  const pinnedPicks: Pick[] = d.options.pinned.map(([pid, aspects]) => ({
+    id: pid,
+    title: research.data?.references.find((r) => r.id === pid)?.title ?? pid,
+    aspects,
+  }));
+
+  return (
+    <>
+      <h1>{d.brief.theme}</h1>
+      <div className="steps">
+        {[...KINDS, "proofread"].map((k, i) => (
+          <span key={k} className={d.stage === k ? "now" : stageIndex === -1 || i < stageIndex ? "done" : ""}>
+            {STAGE_LABELS[k]}
+          </span>
+        ))}
+      </div>
+      <p className="muted">
+        学習成果物 {d.artifact_id} で固定（依頼の版 {d.brief_rev}）
+      </p>
+      <Err error={act.error} />
+
+      <h2>依頼</h2>
+      {editingBrief ? (
+        <>
+          <p className="muted">依頼を変えると、それまでの企画・構成・本文は「古い」になります（消えません）。</p>
+          <BriefForm
+            initial={{ ...d.brief, options: d.options }}
+            picks={pinnedPicks}
+            onPicks={() => {}}
+            artifactId={d.artifact_id}
+            submit="依頼を変える"
+            busy={act.busy}
+            onSubmit={(v) =>
+              act.run(async () => {
+                apply(await api(`/drafts/${id}/brief`, { method: "PUT", body: v }));
+                setEditingBrief(false);
+                research.reload();
+              })
+            }
+          />
+          <button onClick={() => setEditingBrief(false)}>やめる</button>
+        </>
+      ) : (
+        <>
+          <p style={{ whiteSpace: "pre-wrap" }}>
+            {d.brief.key_points.map((p) => `・${p}`).join("\n") || <span className="muted">（盛り込む内容の指定なし）</span>}
+          </p>
+          <p className="muted">
+            目的：{d.brief.purpose} ／ 読者：{d.brief.audience} ／ 目安 {d.brief.target_length} 字 ／ プロファイル
+            {d.options.use_profile ? "あり" : "なし"}
+          </p>
+          <button onClick={() => setEditingBrief(true)}>依頼を変える</button>
+        </>
+      )}
+
+      <h2>過去記事調査</h2>
+      <Err error={research.error} />
+      {research.data && (
+        <>
+          {research.data.cluster && (
+            <p>
+              書き方のモード：<strong>{research.data.cluster.name}</strong> <span className="muted">{research.data.cluster.description}</span>
+            </p>
+          )}
+          <p className="muted">生成のたびに、次の記事の書き方を参考にさせます（事実は持ち込ませません）。変えたいときは、記事ライブラリで選んでから新しい下書きを作るか、依頼を変えてください。</p>
+          <ul>
+            {research.data.references.map((r) => (
+              <li key={r.id}>
+                {r.title} <span className="muted">（{ROLE[r.role] ?? r.role}{r.aspects.length ? `：${r.aspects.map((a) => ASPECTS[a]).join("・")}` : ""}）</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      <Stage
+        draftId={id}
+        kind="plan"
+        title="企画・タイトル"
+        versions={d.versions}
+        ready={null}
+        onView={apply}
+        render={(c: Plan) => (
+          <>
+            <h3>{c.title}</h3>
+            <div>切り口：{c.angle}</div>
+            <div>主張：{c.claim}</div>
+          </>
+        )}
+        Editor={PlanEditor}
+      />
+      <Stage
+        draftId={id}
+        kind="outline"
+        title="構成"
+        versions={d.versions}
+        ready={current("plan") ? null : "企画を承認すると作れます。"}
+        onView={apply}
+        render={(c: { sections: Section[] }) => <OutlineView sections={c.sections} />}
+        Editor={OutlineEditor}
+      />
+      <Stage
+        draftId={id}
+        kind="body"
+        title="本文"
+        versions={d.versions}
+        ready={current("outline") ? null : "構成を承認すると書けます。"}
+        onView={apply}
+        render={(c: { markdown: string }) => <div className="article">{c.markdown}</div>}
+        Editor={BodyEditor}
+      />
+
+      <h2>生成の記録</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>段階</th>
+            <th>日時</th>
+            <th>モデル・プロンプト</th>
+            <th>参考記事</th>
+            <th>トークン（入／出）・時間</th>
+          </tr>
+        </thead>
+        <tbody>
+          {d.generations.map((g) => (
+            <tr key={g.id}>
+              <td>{STAGE_LABELS[g.kind]}</td>
+              <td>{new Date(g.created_at).toLocaleString("ja-JP")}</td>
+              <td>
+                {g.model}
+                <br />
+                <span className="muted">
+                  {g.prompt_version} ・ {g.artifact_id}
+                </span>
+                {g.error && <div className="error">失敗：{g.error}</div>}
+              </td>
+              <td>{g.refs.map((r) => r.title).join("、")}</td>
+              <td>
+                {g.input_tokens ?? "-"} ／ {g.output_tokens ?? "-"} ・ {(g.duration_ms / 1000).toFixed(1)} 秒
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p>
+        <button
+          onClick={() =>
+            act.run(async () => {
+              if (!confirm("この下書きと、生成・編集の記録をすべて削除します。元に戻せません。")) return;
+              await api(`/drafts/${id}`, { method: "DELETE" });
+              location.hash = "/";
+            })
+          }
+        >
+          下書きを削除
+        </button>
+      </p>
+    </>
+  );
+}
+
+// -- one stage: generate, and the versions with approve / reject / edit -------------------
+
+function Stage(props: {
+  draftId: string;
+  kind: Kind;
+  title: string;
+  versions: Version[];
+  ready: string | null;
+  onView: (v: View) => void;
+  render: (content: any) => React.ReactNode;
+  Editor: (p: { initial: any; onSave: (c: any) => void; onCancel: () => void; busy: boolean }) => React.ReactNode;
+}) {
+  const [note, setNote] = useState("");
+  const [count, setCount] = useState(3);
+  const [showOld, setShowOld] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const act = useAction();
+  const all = props.versions.filter((v) => v.kind === props.kind).reverse();
+  const shown = all.filter((v) => showOld || v.approved || (v.status === "proposed" && !v.stale));
+  const hidden = all.length - shown.length;
+  const base = `/drafts/${props.draftId}`;
+  const call = (path: string, body: unknown = {}) =>
+    act.run(async () => {
+      const r = await api(path, { body });
+      props.onView(r.draft ?? r);
+      return r;
+    });
+
+  return (
+    <>
+      <h2>{props.title}</h2>
+      {props.ready ? (
+        <p className="muted">{props.ready}</p>
+      ) : (
+        <div className="row">
+          {props.kind === "plan" && (
+            <select value={count} onChange={(e) => setCount(Number(e.target.value))} style={{ width: "auto" }}>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <option key={n} value={n}>
+                  {n} 案
+                </option>
+              ))}
+            </select>
+          )}
+          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="要望（任意）：もっとくだけた感じで、など" style={{ flex: 1 }} />
+          <button
+            className="primary"
+            disabled={act.busy}
+            onClick={() => call(`${base}/${props.kind}/generate`, { note: note || undefined, candidates: props.kind === "plan" ? count : undefined })}
+          >
+            {act.busy ? "生成中…" : all.length ? "もう一度出す" : "出す"}
+          </button>
+        </div>
+      )}
+      <Err error={act.error} />
+      {shown.map((v) => (
+        <div key={v.id} className={`card ${v.approved ? "approved" : ""} ${v.status === "rejected" ? "rejected" : ""}`}>
+          <div className="row muted">
+            {new Date(v.created_at).toLocaleString("ja-JP")}
+            {v.generation_id ? "・生成" : "・編集"}
+            {v.approved && <span className="badge ok">承認済み</span>}
+            {v.status === "rejected" && <span className="badge bad">却下</span>}
+            {v.stale && <span className="badge warn">古い</span>}
+          </div>
+          {editing === v.id ? (
+            <props.Editor
+              initial={v.content}
+              busy={act.busy}
+              onCancel={() => setEditing(null)}
+              onSave={async (content) => {
+                if (await call(`${base}/versions/${v.id}/edit`, { content })) setEditing(null);
+              }}
+            />
+          ) : (
+            <>
+              {props.render(v.content)}
+              {v.stale && <p className="muted">古い理由：{STALE[v.stale]}</p>}
+              <div className="row" style={{ marginTop: 8 }}>
+                {!v.approved && !v.stale && v.status === "proposed" && (
+                  <button className="primary" disabled={act.busy} onClick={() => call(`${base}/versions/${v.id}/approve`)}>
+                    承認
+                  </button>
+                )}
+                <button disabled={act.busy} onClick={() => setEditing(v.id)}>
+                  編集
+                </button>
+                {!v.approved && v.status === "proposed" && (
+                  <button disabled={act.busy} onClick={() => call(`${base}/versions/${v.id}/reject`)}>
+                    却下
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      ))}
+      {(hidden > 0 || showOld) && (
+        <button onClick={() => setShowOld(!showOld)}>{showOld ? "古い・却下したものを隠す" : `古い・却下したものも表示（${hidden} 件）`}</button>
+      )}
+    </>
+  );
+}
+
+// -- editors ------------------------------------------------------------------------------
+
+function PlanEditor({ initial, onSave, onCancel, busy }: { initial: Plan; onSave: (c: Plan) => void; onCancel: () => void; busy: boolean }) {
+  const [p, setP] = useState<Plan>(initial);
+  const field = (k: keyof Plan, label: string, rows = 1) => (
+    <>
+      <label>{label}</label>
+      {rows > 1 ? <textarea rows={rows} value={p[k]} onChange={(e) => setP({ ...p, [k]: e.target.value })} /> : <input value={p[k]} onChange={(e) => setP({ ...p, [k]: e.target.value })} />}
+    </>
+  );
+  return (
+    <>
+      {field("title", "タイトル")}
+      {field("angle", "切り口", 2)}
+      {field("claim", "主張", 2)}
+      <Save busy={busy} onSave={() => onSave(p)} onCancel={onCancel} />
+    </>
+  );
+}
+
+function OutlineView({ sections }: { sections: Section[] }) {
+  const total = sections.reduce((n, s) => n + s.length, 0);
+  return (
+    <>
+      {sections.map((s, i) => (
+        <div key={i} style={{ marginBottom: 6 }}>
+          <strong>{s.heading ? `## ${s.heading}` : "（見出しなしの導入）"}</strong> <span className="muted">{s.role} ・ {s.length} 字</span>
+          <ul style={{ margin: 0 }}>
+            {s.points.map((p, j) => (
+              <li key={j}>{p}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      <p className="muted">合計 {total} 字</p>
+    </>
+  );
+}
+
+function OutlineEditor({ initial, onSave, onCancel, busy }: { initial: { sections: Section[] }; onSave: (c: { sections: Section[] }) => void; onCancel: () => void; busy: boolean }) {
+  const [secs, setSecs] = useState<(Section & { pointsText?: string })[]>(initial.sections.map((s) => ({ ...s, pointsText: s.points.join("\n") })));
+  const set = (i: number, patch: Partial<Section & { pointsText: string }>) => setSecs(secs.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+  const move = (i: number, d: number) => {
+    const j = i + d;
+    if (j < 0 || j >= secs.length) return;
+    const next = [...secs];
+    [next[i], next[j]] = [next[j], next[i]];
+    setSecs(next);
+  };
+  return (
+    <>
+      {secs.map((s, i) => (
+        <div key={i} className="card">
+          <div className="row">
+            <strong>{i + 1}.</strong>
+            <button type="button" onClick={() => move(i, -1)} disabled={i === 0}>
+              ↑
+            </button>
+            <button type="button" onClick={() => move(i, 1)} disabled={i === secs.length - 1}>
+              ↓
+            </button>
+            <button type="button" onClick={() => setSecs(secs.filter((_, j) => j !== i))} disabled={secs.length === 1}>
+              削除
+            </button>
+          </div>
+          <div className="grid">
+            <div>
+              <label>見出し（空なら見出しなしの導入）</label>
+              <input value={s.heading} onChange={(e) => set(i, { heading: e.target.value })} />
+            </div>
+            <div>
+              <label>役割</label>
+              <input value={s.role} onChange={(e) => set(i, { role: e.target.value })} />
+            </div>
+          </div>
+          <label>要点（1 行に 1 つ）</label>
+          <textarea rows={3} value={s.pointsText} onChange={(e) => set(i, { pointsText: e.target.value })} />
+          <label>目安の文字数</label>
+          <input type="number" min={0} step={50} value={s.length} onChange={(e) => set(i, { length: Number(e.target.value) })} />
+        </div>
+      ))}
+      <button type="button" onClick={() => setSecs([...secs, { heading: "", role: "", points: [], length: 200, pointsText: "" }])}>
+        章を追加
+      </button>
+      <Save
+        busy={busy}
+        onCancel={onCancel}
+        onSave={() =>
+          onSave({
+            sections: secs.map(({ pointsText, ...s }) => ({ ...s, points: (pointsText ?? "").split("\n").map((p) => p.trim()).filter(Boolean) })),
+          })
+        }
+      />
+    </>
+  );
+}
+
+function BodyEditor({ initial, onSave, onCancel, busy }: { initial: { markdown: string }; onSave: (c: { markdown: string }) => void; onCancel: () => void; busy: boolean }) {
+  const [md, setMd] = useState(initial.markdown);
+  return (
+    <>
+      <textarea rows={24} value={md} onChange={(e) => setMd(e.target.value)} />
+      <Save busy={busy} onSave={() => onSave({ markdown: md })} onCancel={onCancel} />
+    </>
+  );
+}
+
+function Save({ busy, onSave, onCancel }: { busy: boolean; onSave: () => void; onCancel: () => void }) {
+  return (
+    <div className="row" style={{ marginTop: 8 }}>
+      <button className="primary" disabled={busy} onClick={onSave}>
+        新しい版として保存
+      </button>
+      <button onClick={onCancel}>やめる</button>
+    </div>
+  );
+}

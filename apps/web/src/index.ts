@@ -98,6 +98,57 @@ api.post("/prompt", async (c) => {
   });
 });
 
+// -- article library (5-E): the corpus of an artifact (the active one unless named) ------
+
+const clusterOf = (engine: Awaited<ReturnType<typeof registry.engineFor>>, id: string) => {
+  const c = engine.profile.clusters.find((x) => x.member_ids.includes(id));
+  return c ? { index: c.index, name: c.name } : null;
+};
+
+api.get("/articles", async (c) => {
+  const engine = await registry.engineFor(c.env, c.req.query("artifact_id") || undefined);
+  const q = (c.req.query("q") ?? "").trim();
+  const limit = Math.min(Math.max(Number(c.req.query("limit")) || 30, 1), 100);
+  const rows = q
+    ? engine.index.search(q, limit).map((h) => ({ article: h.article, score: Math.round(h.score * 1000) / 1000 }))
+    : [...engine.corpus]
+        .sort((a, b) => (b.published_at ?? "").localeCompare(a.published_at ?? ""))
+        .slice(0, limit)
+        .map((a) => ({ article: a, score: null }));
+  return c.json({
+    artifact_id: engine.artifactId,
+    total: engine.corpus.length,
+    articles: rows.map(({ article: a, score }) => ({
+      id: a.id,
+      title: a.title,
+      published_at: a.published_at,
+      chars: [...a.text].length,
+      cluster: clusterOf(engine, a.id),
+      score,
+      snippet: [...a.text].slice(0, 120).join(""),
+    })),
+  });
+});
+
+api.get("/articles/:id", async (c) => {
+  const engine = await registry.engineFor(c.env, c.req.query("artifact_id") || undefined);
+  const a = engine.corpus.find((x) => x.id === c.req.param("id"));
+  if (!a) return c.json({ error: "not found" }, 404);
+  return c.json({ artifact_id: engine.artifactId, id: a.id, title: a.title, published_at: a.published_at, text: a.text, cluster: clusterOf(engine, a.id) });
+});
+
+api.get("/profile", async (c) => {
+  const engine = await registry.engineFor(c.env, c.req.query("artifact_id") || undefined);
+  const p = engine.profile;
+  return c.json({
+    artifact_id: engine.artifactId,
+    profile_id: p.id,
+    current_era: p.current_era,
+    articles: engine.corpus.length,
+    clusters: p.clusters.map((x) => ({ index: x.index, name: x.name, description: x.description, size: x.size })),
+  });
+});
+
 // -- drafts (5-D, ADR 0012) ----------------------------------------------------------------
 
 const body = async <T>(c: { req: { json: <U>() => Promise<U> } }): Promise<T> => {

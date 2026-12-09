@@ -30,6 +30,6 @@
     // SESSION_SECRET, ALLOWED_SUBS, SERVICE_TOKEN, GEMINI_API_KEY. ADR 0014.
     "AUTH_MODE": "wagaya",
     "WAGAYA_ISSUER": "https://auth.wagaya.org/api/auth",
-    "WAGAYA_CLIENT_ID": ""
+    "WAGAYA_CLIENT_ID": "uRCjCuwjQLhMKUWBGpMepCbLLFXqnMxd"
   }
 }

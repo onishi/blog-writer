@@ -60,8 +60,7 @@ def exported(loaded, tmp_path):
 
 
 def test_deploy_uploads_every_file_then_registers(server, exported, monkeypatch):
-    monkeypatch.setenv("BW_ACCESS_CLIENT_ID", "id-1")
-    monkeypatch.setenv("BW_ACCESS_CLIENT_SECRET", "secret-1")
+    monkeypatch.setenv("BW_SERVICE_TOKEN", "token-1")
     rec = deploy.deploy(exported, deploy.Service(server))
     assert rec["status"] == "staged" and rec["id"] == exported.name
     puts = [c for c in Stub.calls if c[0] == "PUT"]
@@ -70,7 +69,7 @@ def test_deploy_uploads_every_file_then_registers(server, exported, monkeypatch)
         "manifest last: files first, then what they add up to"
     )
     assert Stub.calls[-1][1] == f"/api/artifacts/{exported.name}/register"
-    assert all(c[3]["Cf-Access-Client-Id"] == "id-1" for c in Stub.calls)
+    assert all(c[3]["Authorization"] == "Bearer token-1" for c in Stub.calls)
 
 
 def test_deploy_refuses_an_artifact_that_does_not_verify_here(server, exported):

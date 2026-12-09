@@ -4,9 +4,9 @@
 the service verifies it again and keeps it staged. Making it the version used for writing is
 a separate, explicit step (`activate`), as is going back (`rollback`). ADR 0011.
 
-The service sits behind Cloudflare Access. A command-line client signs in with an Access
-service token, read from BW_ACCESS_CLIENT_ID and BW_ACCESS_CLIENT_SECRET (never written to
-files or printed). Plain http is accepted only for localhost (wrangler dev).
+People sign in to the service with Wagaya ID; this command-line client sends the service's
+token instead (`Authorization: Bearer`), read from BW_SERVICE_TOKEN (never written to files
+or printed). ADR 0014. Plain http is accepted only for localhost (wrangler dev).
 """
 
 from __future__ import annotations
@@ -40,11 +40,9 @@ class Service:
             raise DeployError("the service URL must be https (http only for localhost)")
         self.url = url
         self.headers = {"User-Agent": "blog-writer-cli"}
-        cid, secret = (
-            os.environ.get(k) for k in ("BW_ACCESS_CLIENT_ID", "BW_ACCESS_CLIENT_SECRET")
-        )
-        if cid and secret:
-            self.headers |= {"CF-Access-Client-Id": cid, "CF-Access-Client-Secret": secret}
+        token = os.environ.get("BW_SERVICE_TOKEN")
+        if token:
+            self.headers["Authorization"] = f"Bearer {token}"
 
     def call(self, method: str, path: str, body: bytes | dict | None = None) -> dict:
         data = json.dumps(body).encode() if isinstance(body, dict) else body

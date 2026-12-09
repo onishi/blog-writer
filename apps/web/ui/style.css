@@ -51,3 +51,5 @@ button:disabled { opacity: 0.5; cursor: default; }
 table { border-collapse: collapse; width: 100%; font-size: 0.85em; }
 td, th { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
 .sticky { position: sticky; top: 8px; align-self: start; max-height: calc(100vh - 16px); overflow: auto; }
+
+.account { margin-left: auto; display: flex; gap: 8px; align-items: center; }

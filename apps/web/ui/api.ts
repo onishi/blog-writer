@@ -21,7 +21,15 @@ export async function api<T = any>(path: string, init: { method?: string; body?:
   if (!res.ok) {
     const msg = String(data.error ?? `HTTP ${res.status}`);
     if (res.status === 503 && msg.startsWith("login is not configured")) {
-      throw new ApiError("ログインがまだ設定されていないため、使えません（Cloudflare Access の設定待ち）。", 503);
+      throw new ApiError("ログインがまだ設定されていないため、使えません（Wagaya ID の設定待ち）。", 503);
+    }
+    if (res.status === 401 && data.login) {
+      // not signed in (or the session ran out): sign in with Wagaya ID and come back here
+      location.href = `${data.login}?return=${encodeURIComponent("/" + location.hash)}`;
+      throw new ApiError("ログインしています…", 401);
+    }
+    if (res.status === 403 && msg === "this account is not allowed") {
+      throw new ApiError("このアカウントは利用者に登録されていません。", 403);
     }
     throw new ApiError(msg, res.status, data.details ?? []);
   }

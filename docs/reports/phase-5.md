@@ -110,7 +110,8 @@
 - Cloudflare への配置（2026-12-09 に最初の段階まで）
   - 済み：D1 `blog-writer`（マイグレーション 0001・0002 適用）、R2 `blog-writer-artifacts`、Worker `blog-writer`（workers.dev）。
   - ログインを設定していないので、`/api/*` はすべて 503 で拒否する。画面（静的ファイル）と `/health` だけが開く。
-  - 残り：Cloudflare Access のアプリケーション（ログインできる人・ドメイン）、`ACCESS_TEAM_DOMAIN`・`ACCESS_AUD`、`GEMINI_API_KEY` の secret、成果物のアップロードと有効化。
+  - 2026-12-10：置き場所を `blog-writer.wagaya.org` にし、ログインを Wagaya ID にした（ADR 0014）。
+  - 残り：Wagaya ID へのアプリ登録、秘密の値（`WAGAYA_CLIENT_SECRET`・`SESSION_SECRET`・`ALLOWED_SUBS`・`SERVICE_TOKEN`・`GEMINI_API_KEY`）、成果物のアップロードと有効化。
 - 5-C：意味検索の検討。
 - 5-D の残り：
   - 段階生成の改善。下の比較で、一度に書くより遠かった。

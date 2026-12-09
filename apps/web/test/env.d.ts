@@ -3,8 +3,12 @@ declare namespace Cloudflare {
     DB: D1Database;
     ARTIFACTS: R2Bucket;
     AUTH_MODE: string;
-    ACCESS_TEAM_DOMAIN: string;
-    ACCESS_AUD: string;
+    WAGAYA_ISSUER?: string;
+    WAGAYA_CLIENT_ID?: string;
+    WAGAYA_CLIENT_SECRET?: string;
+    SESSION_SECRET?: string;
+    ALLOWED_SUBS?: string;
+    SERVICE_TOKEN?: string;
     LLM_PROVIDER?: string;
     GEMINI_MODEL?: string;
     GEMINI_API_KEY?: string;

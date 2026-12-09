@@ -302,7 +302,7 @@ bw remote list
 
 - 送っても、すぐには執筆に使われません。`bw remote activate` で切り替えます。検証に通らなかった版は有効にできず、今の版がそのまま残ります。
 - `POST /api/prompt` に依頼（`theme`、`key_points` など）を送ると、有効な版で組み立てたプロンプトが返ります。LLM は呼びません。
-- Cloudflare に置いたあとは、Cloudflare Access でログインします。CLI は Access のサービストークンを `BW_ACCESS_CLIENT_ID`・`BW_ACCESS_CLIENT_SECRET` から読みます。詳しくは [docs/adr/0011-writing-service-registry-and-login.md](docs/adr/0011-writing-service-registry-and-login.md) にあります。
+- Cloudflare 上の執筆サービス（`https://blog-writer.wagaya.org`）には、Wagaya ID でログインします。CLI はサービスのトークンを `BW_SERVICE_TOKEN` から読み、`BW_SERVICE_URL` に送ります。詳しくは [docs/adr/0014-wagaya-id-login.md](docs/adr/0014-wagaya-id-login.md) にあります。
 - 手元の模擬環境のデータは `apps/web/.wrangler/` に残ります。Git には入りません。
 
 ### 企画 → 構成 → 本文を段階ごとに書く

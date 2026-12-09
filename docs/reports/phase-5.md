@@ -74,10 +74,10 @@
 
 ## 未解決事項・次にやること
 
-- Cloudflare への配置。アカウントを使うので、始める前に次を決める。
-  - 作ってよいリソース。
-  - 認証の方式。Cloudflare Access を考えている。
-  - 置き場所のドメイン。
+- Cloudflare への配置（2026-12-09 に最初の段階まで）
+  - 済み：D1 `blog-writer`（マイグレーション 0001・0002 適用）、R2 `blog-writer-artifacts`、Worker `blog-writer`（workers.dev）。
+  - ログインを設定していないので、`/api/*` はすべて 503 で拒否する。画面（静的ファイル）と `/health` だけが開く。
+  - 残り：Cloudflare Access のアプリケーション（ログインできる人・ドメイン）、`ACCESS_TEAM_DOMAIN`・`ACCESS_AUD`、`GEMINI_API_KEY` の secret、成果物のアップロードと有効化。
 - 5-C：意味検索の検討。
 - 5-D の残り：
   - 段階生成の評価：評価タスクで一度に書く場合と比べる。`leak_check` も通す。

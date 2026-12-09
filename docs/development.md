@@ -63,6 +63,19 @@ python3 tests/fixtures/make_hatena_fixture.py > tests/fixtures/hatena-sample.txt
 
 出力は決定的で、CI で差分がないことを確かめている。
 
+## 執筆サービスの配置（Cloudflare）
+
+`apps/web` で行います。D1 の ID は `wrangler.jsonc` にあります（秘密ではありません）。
+
+```sh
+npx wrangler d1 migrations apply blog-writer --remote   # マイグレーションを足したとき
+npm run build && npx wrangler deploy                    # 画面と Worker
+npx wrangler secret put GEMINI_API_KEY                  # 鍵は対話で入れる。ファイルやチャットに書かない
+```
+
+- `ACCESS_TEAM_DOMAIN` と `ACCESS_AUD` が空のあいだは、`/api/*` はすべて 503 で拒否します（閉じた状態で配置できる）。
+- Cloudflare Access のアプリケーションを作ったら、その 2 つを `wrangler.jsonc` の `vars` に書いて配置し直します。
+
 ## データモデル（SQLite）
 
 | テーブル | 内容 |

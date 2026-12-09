@@ -16,8 +16,7 @@
     {
       "binding": "DB",
       "database_name": "blog-writer",
-      // replaced with the real id when the database is created (Phase 5-A deploy)
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "7ddd3565-1657-45f5-a5d5-50a97b2aa5c5",
       "migrations_dir": "migrations"
     }
   ],

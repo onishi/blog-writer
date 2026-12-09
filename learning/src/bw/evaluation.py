@@ -316,6 +316,75 @@ def _tasks(
     return conn.execute(sql + " ORDER BY id", (dataset_id,)).fetchall()
 
 
+IMPORTED_CONDITIONS = ("staged",)
+
+
+def import_runs(conn: sqlite3.Connection, lines: list[dict]) -> dict:
+    """Store generations made outside this CLI (packages/writing-engine/run-stages.ts).
+
+    Only conditions this CLI does not make itself are accepted, so an import never stands in
+    for `plain_llm` or `profile_rag`. A run counts in `evaluate` like the others: by its
+    profile (it must be the profile the artifact was exported from) and its newest version.
+    Lines already imported (same task, condition and input hash) are skipped.
+    """
+    added, skipped = 0, 0
+    for n, line in enumerate(lines, 1):
+        cond = line.get("condition")
+        if cond not in IMPORTED_CONDITIONS:
+            raise ValueError(f"line {n}: condition must be one of {IMPORTED_CONDITIONS}")
+        task = conn.execute(
+            "SELECT t.*, d.split FROM eval_tasks t JOIN eval_datasets d ON d.id = t.dataset_id"
+            " WHERE t.id = ?",
+            (line.get("task_id"),),
+        ).fetchone()
+        if task is None:
+            raise ValueError(f"line {n}: no eval task {line.get('task_id')}")
+        if task["split"] == "test":
+            raise HeldOutAccessError(f"line {n}: {task['id']} is a test-split task")
+        if task["article_id"] != line.get("article_id"):
+            raise ValueError(f"line {n}: {task['id']} is not about {line.get('article_id')}")
+        if not conn.execute(
+            "SELECT 1 FROM style_profiles WHERE id = ?", (line.get("profile_id"),)
+        ).fetchone():
+            raise ValueError(f"line {n}: no profile {line.get('profile_id')}")
+        if line["article_id"] in {r["id"] for r in line.get("references", [])}:
+            raise ValueError(f"line {n}: the task's own article was used as a reference")
+        if not isinstance(line.get("output"), str) or not line["output"].strip():
+            raise ValueError(f"line {n}: no output")
+        with conn:
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO generation_runs (id, target_type, target_id, condition,"
+                " model, prompt_version, profile_version, references_json, input_hash, output,"
+                " checks, created_at) VALUES (?, 'eval_task', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    ulid("gen"),
+                    task["id"],
+                    cond,
+                    line["model"],
+                    line["prompt_version"],
+                    line["profile_id"],
+                    json.dumps(line.get("references", []), ensure_ascii=False),
+                    line["input_hash"],
+                    line["output"],
+                    json.dumps(
+                        {
+                            "imported": {
+                                k: line.get(k)
+                                for k in ("artifact_id", "plan", "outline", "usage", "duration_ms")
+                            }
+                        },
+                        ensure_ascii=False,
+                    ),
+                    now(),
+                ),
+            )
+        if cur.rowcount:
+            added += 1
+        else:
+            skipped += 1
+    return {"added": added, "skipped": skipped}
+
+
 def brief_prompt(brief: dict) -> str:
     points = "\n".join(f"- {p}" for p in brief["key_points"])
     return (

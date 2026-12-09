@@ -355,6 +355,7 @@ API を直接呼ぶ場合は次のとおりです。
 | `bw release-check` | テスト用の記事で有効なプロファイルを最終判定する（読んだ回数を記録） |
 | `bw search QUERY` | 学習用の記事をテーマで探す |
 | `bw show` | 生成した記事の依頼・参考記事・プロファイルのルールと根拠記事・採点を表示する |
+| `bw import-runs FILE` | `packages/writing-engine/run-stages.ts` が段階的に書いた評価タスクの結果を、条件 `staged` として取り込む（`bw evaluate` で比べる） |
 | `bw similar` | 指定した記事に文体が近い記事を探す（テーマではなく書き方の近さ） |
 | `bw write` | 自分の依頼から、自分の文体で記事を書く（`--pin`、`--mode`） |
 | `bw generate` | 過去記事やプロファイルを使って評価用の依頼から記事を生成する（`--condition rag_only` / `profile_rag`） |

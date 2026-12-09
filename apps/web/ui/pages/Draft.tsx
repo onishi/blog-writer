@@ -436,7 +436,7 @@ function OutlineEditor({ initial, onSave, onCancel, busy }: { initial: { section
           </div>
           <div className="grid">
             <div>
-              <label>見出し（空なら見出しなしの導入）</label>
+              <label>見出し案（本文では、書き手の書き方に合わせて変わることがあります。空なら見出しなし）</label>
               <input value={s.heading} onChange={(e) => set(i, { heading: e.target.value })} />
             </div>
             <div>

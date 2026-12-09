@@ -73,7 +73,7 @@ describe("drafts", () => {
     // every call recorded with the artifact, prompt version and references
     const gens = done.body.generations;
     expect(gens.map((g: any) => g.kind)).toEqual(["plan", "outline", "body"]);
-    expect(gens.map((g: any) => g.prompt_version)).toEqual(["plan-1+render-3", "outline-1+render-3", "body-2+render-3"]);
+    expect(gens.map((g: any) => g.prompt_version)).toEqual(["plan-1+render-3", "outline-1+render-3", "body-3+render-3"]);
     expect(gens.every((g: any) => g.artifact_id === A.id && g.refs.length > 0 && g.input_hash.length === 64)).toBe(true);
   });
 

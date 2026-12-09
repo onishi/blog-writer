@@ -557,3 +557,40 @@ def test_references_leave_out_the_brief_series(with_profile):
     assert any(generate.theme_series(r.article["title"], top) for r in refs)
     refs, _ = generate.select_references(with_profile, index, top, prof, budget=100_000, theme=top)
     assert refs and not any(generate.theme_series(r.article["title"], top) for r in refs)
+
+
+def test_import_staged_runs(with_profile):
+    provider = llm.FakeProvider()
+    evaluation.make_eval_tasks(with_profile, provider)
+    evaluation.run_baseline(with_profile, provider)
+    task = with_profile.execute("SELECT * FROM eval_tasks ORDER BY id").fetchone()
+    ref = with_profile.execute("SELECT id FROM source_articles WHERE split = 'train'").fetchone()
+    line = {
+        "task_id": task["id"],
+        "article_id": task["article_id"],
+        "condition": "staged",
+        "model": "gemini-x",
+        "profile_id": profile.load(with_profile)["id"],
+        "prompt_version": "plan-1+render-3,outline-1+render-3,body-2+render-3",
+        "input_hash": "h1",
+        "references": [{"id": ref["id"], "role": "related"}],
+        "plan": {"title": "t"},
+        "output": "## 見出し\n\n書いた本文です。",
+    }
+    assert evaluation.import_runs(with_profile, [line]) == {"added": 1, "skipped": 0}
+    assert evaluation.import_runs(with_profile, [line]) == {"added": 0, "skipped": 1}
+    report = evaluation.evaluate(with_profile)
+    assert report["summary"]["staged"]["n"] == 1
+    assert report["summary"]["staged"]["leaked_terms"] is not None
+
+    bad = [
+        {**line, "condition": "profile_rag"},  # only conditions the CLI does not make
+        {**line, "task_id": "task_nope"},
+        {**line, "article_id": ref["id"]},
+        {**line, "profile_id": "prof_nope"},
+        {**line, "references": [{"id": task["article_id"], "role": "related"}]},
+        {**line, "output": " "},
+    ]
+    for b in bad:
+        with pytest.raises(ValueError):
+            evaluation.import_runs(with_profile, [{**b, "input_hash": "h2"}])

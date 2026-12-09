@@ -482,6 +482,13 @@ def cmd_prompt_cases(args, conn) -> int:
     return 0
 
 
+def cmd_import_runs(args, conn) -> int:
+    text = Path(args.file).read_text(encoding="utf-8")
+    lines = [json.loads(x) for x in text.splitlines() if x.strip()]
+    _print(evaluation.import_runs(conn, lines))
+    return 0
+
+
 def cmd_search(args, conn) -> int:
     index = search.build_index(conn)
     for h in index.search(args.query, k=args.k):
@@ -897,6 +904,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--dataset", action="append", help="default: validation and train_loo")
     sp.add_argument("--out", required=True)
     sp.set_defaults(func=cmd_prompt_cases)
+
+    sp = sub.add_parser(
+        "import-runs",
+        help="store eval generations made by packages/writing-engine/run-stages.ts (staged)",
+    )
+    sp.add_argument("file", help="the JSONL file run-stages.ts wrote")
+    sp.set_defaults(func=cmd_import_runs)
 
     sp = sub.add_parser("search", help="search learning articles by theme")
     sp.add_argument("query")

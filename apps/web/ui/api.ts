@@ -18,7 +18,13 @@ export async function api<T = any>(path: string, init: { method?: string; body?:
     credentials: "same-origin",
   });
   const data = await res.json().catch(() => ({ error: `HTTP ${res.status}（JSON ではない応答。ログインが切れていませんか）` }));
-  if (!res.ok) throw new ApiError(data.error ?? `HTTP ${res.status}`, res.status, data.details ?? []);
+  if (!res.ok) {
+    const msg = String(data.error ?? `HTTP ${res.status}`);
+    if (res.status === 503 && msg.startsWith("login is not configured")) {
+      throw new ApiError("ログインがまだ設定されていないため、使えません（Cloudflare Access の設定待ち）。", 503);
+    }
+    throw new ApiError(msg, res.status, data.details ?? []);
+  }
   return data as T;
 }
 

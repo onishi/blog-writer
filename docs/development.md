@@ -73,8 +73,12 @@ npm run build && npx wrangler deploy                    # 画面と Worker
 npx wrangler secret put GEMINI_API_KEY                  # 鍵は対話で入れる。ファイルやチャットに書かない
 ```
 
-- `ACCESS_TEAM_DOMAIN` と `ACCESS_AUD` が空のあいだは、`/api/*` はすべて 503 で拒否します（閉じた状態で配置できる）。
-- Cloudflare Access のアプリケーションを作ったら、その 2 つを `wrangler.jsonc` の `vars` に書いて配置し直します。
+- 置き場所は `https://blog-writer.wagaya.org`（カスタムドメイン）。`workers.dev` は止めてあります。
+- ログインは Wagaya ID（ADR 0014）。次がそろうまで、`/api/*` はすべて 503 で拒否します。
+  - `vars` の `WAGAYA_CLIENT_ID`。
+  - 秘密の値：`WAGAYA_CLIENT_SECRET`、`SESSION_SECRET`、`ALLOWED_SUBS`、`SERVICE_TOKEN`。
+- アプリの登録と `WAGAYA_CLIENT_SECRET` の設定は、Wagaya ID リポジトリの `scripts/provision-app.mjs` で行います。コールバックは `https://blog-writer.wagaya.org/auth/callback`。
+- 使える人は `ALLOWED_SUBS`（Wagaya ID の `sub` をカンマ区切り）。登録されていない人がログインすると、その画面に `sub` が出ます。
 
 ## データモデル（SQLite）
 

@@ -1,4 +1,5 @@
 import { StrictMode, useEffect, useState } from "react";
+import { useApi } from "./hooks.tsx";
 import { createRoot } from "react-dom/client";
 import { Dashboard } from "./pages/Dashboard.tsx";
 import { DraftPage } from "./pages/Draft.tsx";
@@ -15,6 +16,17 @@ function useRoute() {
     return () => removeEventListener("hashchange", on);
   }, []);
   return hash;
+}
+
+function Account() {
+  const me = useApi<{ sub: string; name?: string | null; email: string | null }>("/me");
+  if (!me.data || me.data.sub === "local") return null;
+  return (
+    <form method="post" action="/auth/logout" className="account">
+      <span className="muted">{me.data.name || me.data.email || me.data.sub}</span>
+      <button>ログアウト</button>
+    </form>
+  );
 }
 
 function App() {
@@ -35,6 +47,7 @@ function App() {
           {tab("/library", "記事ライブラリ")}
           {tab("/new", "新しい下書き")}
         </nav>
+        <Account />
       </header>
       <main>{page}</main>
     </>

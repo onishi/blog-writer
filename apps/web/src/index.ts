@@ -1,9 +1,9 @@
-// Blog Writer writing service (ROADMAP Phase 5). API only so far: the artifact registry,
-// a prompt preview, and drafts written in reviewed stages. Screens (5-E) come next.
+// Blog Writer writing service (ROADMAP Phase 5): the artifact registry, the article library,
+// drafts written in reviewed stages, and Wagaya ID login (/auth). The screens are static assets.
 
 import { Hono } from "hono";
 import { makeBrief } from "../../../packages/writing-engine/engine.ts";
-import { requireUser, type User } from "./auth.ts";
+import { authRoutes, requireUser, type User } from "./auth.ts";
 import type { Env } from "./env.ts";
 import * as drafts from "./drafts.ts";
 import { type Kind, ParseError } from "./drafts.ts";
@@ -24,6 +24,7 @@ app.onError((err, c) => {
 });
 
 app.get("/health", (c) => c.json({ ok: true }));
+app.route("/auth", authRoutes);
 
 const api = new Hono<App>();
 api.use("*", requireUser());

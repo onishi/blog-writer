@@ -280,6 +280,22 @@ describe("partial revision", () => {
     expect(before[4]).toBe("桜の段落。\n長めに続く。");
   });
 
+  it("keeps locked blocks out of revision, and the lock follows the block to new versions", async () => {
+    const { id, vid } = await withBody();
+    const l = await post(`/drafts/${id}/versions/${vid}/lock`, { block: 4, locked: true });
+    expect(l.status).toBe(200);
+    expect(l.body.versions.find((v: any) => v.id === vid).locked_blocks).toEqual([4]);
+    expect((await post(`/drafts/${id}/versions/${vid}/revise`, { start: 3, end: 5, instruction: "短く" })).status).toBe(409);
+    // a revision elsewhere: the locked block is unchanged and still locked in the new version
+    const r = await post(`/drafts/${id}/versions/${vid}/revise`, { start: 2, end: 3, instruction: "短く" });
+    expect(r.status).toBe(201);
+    expect(r.body.draft.versions.find((v: any) => v.id === r.body.version_id).locked_blocks).toEqual([4]);
+    // unlocked, it can be revised
+    await post(`/drafts/${id}/versions/${vid}/lock`, { block: 4, locked: false });
+    expect((await post(`/drafts/${id}/versions/${vid}/revise`, { start: 4, end: 5, instruction: "短く" })).status).toBe(201);
+    expect((await post(`/drafts/${id}/versions/${vid}/lock`, { block: 99, locked: true })).status).toBe(400);
+  });
+
   it("checks the range, the instruction and the kind", async () => {
     const { id, vid } = await withBody();
     for (const b of [{ start: 3, end: 3, instruction: "x" }, { start: -1, end: 1, instruction: "x" }, { start: 0, end: 99, instruction: "x" }, { start: 0, end: 1, instruction: " " }]) {

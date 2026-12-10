@@ -26,6 +26,7 @@ interface Version {
   content: any;
   parent_id: string | null;
   revision: Revision | null;
+  locked_blocks: number[];
   generation_id: string | null;
   created_at: string;
 }
@@ -210,7 +211,7 @@ export function DraftPage({ id }: { id: string }) {
         ready={current("outline") ? null : "構成を承認すると書けます。"}
         onView={apply}
         render={(c: { markdown: string }, vid: string) => (
-          <BodyView draftId={id} vid={vid} markdown={c.markdown} revision={d.versions.find((v) => v.id === vid)?.revision ?? null} parent={d.versions.find((v) => v.id === d.versions.find((x) => x.id === vid)?.parent_id)?.content.markdown ?? null} onView={apply} />
+          <BodyView draftId={id} vid={vid} markdown={c.markdown} locked={d.versions.find((v) => v.id === vid)?.locked_blocks ?? []} revision={d.versions.find((v) => v.id === vid)?.revision ?? null} parent={d.versions.find((v) => v.id === d.versions.find((x) => x.id === vid)?.parent_id)?.content.markdown ?? null} onView={apply} />
         )}
         Editor={BodyEditor}
       />
@@ -618,18 +619,29 @@ function BodyView(props: {
   vid: string;
   markdown: string;
   revision: Revision | null;
+  locked: number[];
   parent: string | null;
   onView: (v: View) => void;
 }) {
+  const isLocked = (i: number) => props.locked.includes(i);
+  const lockAct = useAction();
+  const toggleLock = (i: number) =>
+    lockAct.run(async () => {
+      props.onView(await api(`/drafts/${props.draftId}/versions/${props.vid}/lock`, { body: { block: i, locked: !isLocked(i) } }));
+      if (sel && i >= sel[0] && i < sel[1]) setSel(null);
+    });
   const blocks = splitBlocks(props.markdown);
   const [sel, setSel] = useState<[number, number] | null>(null);
   const [instruction, setInstruction] = useState("");
   const [compare, setCompare] = useState(false);
   const act = useAction();
   const pick = (i: number) => {
+    if (isLocked(i)) return;
     if (!sel) return setSel([i, i + 1]);
     if (i >= sel[0] && i < sel[1]) return setSel(sel[1] - sel[0] === 1 ? null : [i, i + 1]);
-    setSel([Math.min(sel[0], i), Math.max(sel[1], i + 1)]);
+    const next: [number, number] = [Math.min(sel[0], i), Math.max(sel[1], i + 1)];
+    if (props.locked.some((l) => l >= next[0] && l < next[1])) return setSel([i, i + 1]);
+    setSel(next);
   };
   const rev = props.revision;
   const old = rev && props.parent ? splitBlocks(props.parent).slice(rev.start, rev.end) : null;
@@ -666,19 +678,33 @@ function BodyView(props: {
         {blocks.map((b, i) => (
           <div
             key={i}
-            className={`block ${sel && i >= sel[0] && i < sel[1] ? "selected" : ""} ${rev && i >= rev.start && i < newEnd ? "changed" : ""}`}
+            className={`block ${sel && i >= sel[0] && i < sel[1] ? "selected" : ""} ${rev && i >= rev.start && i < newEnd ? "changed" : ""} ${isLocked(i) ? "locked" : ""}`}
             onClick={() => pick(i)}
-            title="クリックで選ぶ（続けて押すと範囲を広げる）"
+            title={isLocked(i) ? "ロック中：AI の修正では変わりません" : "クリックで選ぶ（続けて押すと範囲を広げる）"}
           >
+            <button
+              type="button"
+              className="lock"
+              disabled={lockAct.busy}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleLock(i);
+              }}
+              title={isLocked(i) ? "ロックを外す" : "ロックする（AI の修正で変えない）"}
+            >
+              {isLocked(i) ? "🔒" : "🔓"}
+            </button>
             {b}
           </div>
         ))}
       </div>
+      <Err error={lockAct.error} />
       <Facts
         draftId={props.draftId}
         vid={props.vid}
         onFix={(f) => {
           const i = blockAt(props.markdown, f.at);
+          if (isLocked(i)) return;
           setSel([i, i + 1]);
           setInstruction(`「${f.text}」は依頼にも過去記事にもないので、使わずに、ぼかして書き直す`);
         }}

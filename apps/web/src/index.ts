@@ -167,6 +167,9 @@ api.delete("/drafts/:id", async (c) => {
 });
 api.put("/drafts/:id/brief", async (c) => c.json(await drafts.updateBrief(c.env, c.req.param("id"), await body(c), actor(c))));
 api.get("/drafts/:id/research", async (c) => c.json(await drafts.research(c.env, c.req.param("id"))));
+api.post("/drafts/:id/versions/:vid/lock", async (c) =>
+  c.json(await drafts.setLock(c.env, c.req.param("id"), c.req.param("vid"), (await body<{ block?: number; locked?: boolean }>(c)) ?? {}, actor(c))),
+);
 api.post("/drafts/:id/versions/:vid/revise", async (c) => {
   const b = await body<{ start?: number; end?: number; instruction?: string }>(c);
   return c.json(await drafts.revise(c.env, provider(c.env), c.req.param("id"), c.req.param("vid"), b ?? {}, actor(c)), 201);

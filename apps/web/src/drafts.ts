@@ -13,7 +13,7 @@
 //   input hash and references.
 
 import { type Brief, makeBrief, type PromptOptions } from "../../../packages/writing-engine/engine.ts";
-import { joinBlocks, spliceBlocks, splitBlocks } from "../../../packages/writing-engine/blocks.ts";
+import { blockKey, joinBlocks, spliceBlocks, splitBlocks } from "../../../packages/writing-engine/blocks.ts";
 import { checkFacts, FACTS_VERSION } from "../../../packages/writing-engine/facts.ts";
 import {
   bodyStagePrompt,
@@ -206,6 +206,7 @@ export async function view(env: Env, id: string) {
     .bind(id)
     .all<{ version_id: string; note: string }>();
   const revision = new Map(revs.results.map((r) => [r.version_id, JSON.parse(r.note) as { from: string; start: number; end: number; instruction: string }]));
+  const locked = await lockedKeys(env, id);
   const shown = vs.map((v) => ({
     id: v.id,
     kind: v.kind,
@@ -215,7 +216,9 @@ export async function view(env: Env, id: string) {
     content: JSON.parse(v.content),
     based_on: v.based_on,
     parent_id: v.parent_id,
-    revision: revision.get(v.id) ?? null, // a partial revision: from which version, which blocks, the instruction
+    revision: revision.get(v.id) ?? null,
+    // body blocks the author locked against AI revision, by position in this version
+    locked_blocks: v.kind === "body" ? lockedIn((JSON.parse(v.content) as { markdown: string }).markdown, locked) : [], // a partial revision: from which version, which blocks, the instruction
     generation_id: v.generation_id,
     actor: v.actor,
     created_at: v.created_at,
@@ -485,6 +488,9 @@ export async function revise(
   }
   const instruction = typeof input.instruction === "string" ? input.instruction.trim() : "";
   if (!instruction) throw new RegistryError("an instruction is needed", 400);
+  const locked = await lockedKeys(env, id);
+  const hit = blocks.slice(start, end).findIndex((b) => locked.has(blockKey(b)));
+  if (hit >= 0) throw new RegistryError(`block ${start + hit} is locked; unlock it or pick a range without it`, 409);
   if (instruction.length > MAX_INSTRUCTION) throw new RegistryError(`the instruction is longer than ${MAX_INSTRUCTION} characters`, 400);
 
   const brief = JSON.parse(d.brief) as Brief;
@@ -614,8 +620,37 @@ export async function remove(env: Env, id: string) {
   await row(env, id);
   await env.DB.batch([
     env.DB.prepare("DELETE FROM draft_events WHERE draft_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM draft_locks WHERE draft_id = ?").bind(id),
     env.DB.prepare("DELETE FROM generations WHERE draft_id = ?").bind(id),
     env.DB.prepare("DELETE FROM draft_versions WHERE draft_id = ?").bind(id),
     env.DB.prepare("DELETE FROM drafts WHERE id = ?").bind(id),
   ]);
+}
+
+// -- locks (Phase 6) ----------------------------------------------------------------------------
+
+async function lockedKeys(env: Env, id: string): Promise<Set<string>> {
+  const r = await env.DB.prepare("SELECT block_key FROM draft_locks WHERE draft_id = ?").bind(id).all<{ block_key: string }>();
+  return new Set(r.results.map((x) => x.block_key));
+}
+
+const lockedIn = (markdown: string, keys: Set<string>) =>
+  splitBlocks(markdown).flatMap((b, i) => (keys.has(blockKey(b)) ? [i] : []));
+
+/** Lock or unlock block `block` of body version `vid` against AI revision. */
+export async function setLock(env: Env, id: string, vid: string, input: { block?: unknown; locked?: unknown }, actor: string | null) {
+  const v = await version(env, id, vid);
+  if (v.kind !== "body") throw new RegistryError("only body blocks are locked", 400);
+  const blocks = splitBlocks((JSON.parse(v.content) as { markdown: string }).markdown);
+  const i = Number(input.block);
+  if (!Number.isInteger(i) || i < 0 || i >= blocks.length) throw new RegistryError(`block must be 0..${blocks.length - 1}`, 400);
+  if (typeof input.locked !== "boolean") throw new RegistryError("locked must be true or false", 400);
+  const key = blockKey(blocks[i]);
+  await env.DB.batch([
+    input.locked
+      ? env.DB.prepare("INSERT OR IGNORE INTO draft_locks (draft_id, block_key, actor, created_at) VALUES (?, ?, ?, ?)").bind(id, key, actor, now())
+      : env.DB.prepare("DELETE FROM draft_locks WHERE draft_id = ? AND block_key = ?").bind(id, key),
+    event(env, id, input.locked ? "lock" : "unlock", vid, actor, JSON.stringify({ block: i, key })),
+  ]);
+  return view(env, id);
 }

@@ -63,3 +63,8 @@ td, th { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: lef
 .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 8px 0; }
 .compare .del { background: #fdecec; white-space: pre-wrap; }
 .compare .ins { background: #eaf7ea; white-space: pre-wrap; }
+.blocks .block { position: relative; padding-left: 28px; }
+.blocks .block .lock { position: absolute; left: 0; top: 0; border: none; background: none; padding: 2px; font-size: 15px; opacity: 0.4; cursor: pointer; }
+.blocks .block:hover .lock, .blocks .block.locked .lock { opacity: 1; }
+.blocks .block.locked { background: #f5f5f5; color: #555; cursor: default; }
+.blocks .block.locked { border-left: 3px solid #999; }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockAt, joinBlocks, spliceBlocks, splitBlocks } from "../../../packages/writing-engine/blocks.ts";
+import { blockAt, blockKey, joinBlocks, spliceBlocks, splitBlocks } from "../../../packages/writing-engine/blocks.ts";
 
 describe("blocks", () => {
   it("splits at blank lines, keeps headings apart and code fences whole", () => {
@@ -18,5 +18,10 @@ describe("blocks", () => {
     expect(blockAt(md, 1)).toBe(0);
     expect(blockAt(md, md.indexOf("見出し"))).toBe(1);
     expect(blockAt(md, md.indexOf("きく"))).toBe(2);
+  });
+
+  it("keys a block by its text", () => {
+    expect(blockKey("桜の段落。")).toBe(blockKey(" 桜の段落。\n"));
+    expect(blockKey("桜の段落。")).not.toBe(blockKey("梅の段落。"));
   });
 });

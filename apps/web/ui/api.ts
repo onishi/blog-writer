@@ -10,10 +10,17 @@ export class ApiError extends Error {
   }
 }
 
+/** The updated_at of each draft as the screen last loaded it, sent with writes (If-Match). */
+export const seenDrafts = new Map<string, string>();
+
 export async function api<T = any>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  const method = init.method ?? (init.body === undefined ? "GET" : "POST");
+  const headers: Record<string, string> = init.body === undefined ? {} : { "Content-Type": "application/json" };
+  const draft = /^\/drafts\/(dr_[^/]+)\//.exec(path)?.[1];
+  if (method !== "GET" && draft && seenDrafts.has(draft)) headers["If-Match"] = seenDrafts.get(draft)!;
   const res = await fetch(`/api${path}`, {
-    method: init.method ?? (init.body === undefined ? "GET" : "POST"),
-    headers: init.body === undefined ? {} : { "Content-Type": "application/json" },
+    method,
+    headers,
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
     credentials: "same-origin",
   });
@@ -31,6 +38,9 @@ export async function api<T = any>(path: string, init: { method?: string; body?:
     if (res.status === 403 && msg === "this account is not allowed") {
       throw new ApiError("このアカウントは利用者に登録されていません。", 403);
     }
+    if (res.status === 409 && msg.startsWith("this draft was changed after you loaded it")) {
+      throw new ApiError("この下書きは、読み込んだあとに変わっています（別のタブなど）。ページを再読み込みしてからやり直してください。", 409);
+    }
     throw new ApiError(msg, res.status, data.details ?? []);
   }
   return data as T;
@@ -47,7 +57,8 @@ export const STAGE_LABELS: Record<string, string> = {
   plan: "企画",
   outline: "構成",
   body: "本文",
-  proofread: "校正（Phase 6）",
+  proofread: "校正",
+  done: "完成",
 };
 
 /** Articles picked in the library for the next draft: [[id, aspects]] plus titles to show. */

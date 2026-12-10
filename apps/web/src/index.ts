@@ -158,6 +158,14 @@ const body = async <T>(c: { req: { json: <U>() => Promise<U> } }): Promise<T> =>
   return b;
 };
 
+// a write from the screen carries the draft's updated_at as it loaded it; refuse it if stale
+api.use("/drafts/:id/*", async (c, next) => {
+  const seen = c.req.header("If-Match");
+  if (c.req.method !== "GET" && seen) await drafts.checkSeen(c.env, c.req.param("id")!, seen);
+  await next();
+});
+api.post("/drafts/:id/complete", async (c) => c.json(await drafts.complete(c.env, c.req.param("id"), actor(c))));
+api.get("/drafts/:id/feedback", async (c) => c.json(await drafts.feedback(c.env, c.req.param("id"))));
 api.get("/drafts", async (c) => c.json({ drafts: await drafts.list(c.env) }));
 api.post("/drafts", async (c) => c.json(await drafts.create(c.env, await body(c), actor(c)), 201));
 api.get("/drafts/:id", async (c) => c.json(await drafts.view(c.env, c.req.param("id"))));

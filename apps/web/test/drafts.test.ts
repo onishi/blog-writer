@@ -306,6 +306,41 @@ describe("partial revision", () => {
   });
 });
 
+describe("complete, feedback and stale writes", () => {
+  it("finishes with the approved body and exports the feedback with the revision's instruction", async () => {
+    const d = (await post("/drafts", brief)).body;
+    expect((await post(`/drafts/${d.id}/complete`)).status).toBe(409);
+    const [p] = (await post(`/drafts/${d.id}/plan/generate`)).body.version_ids;
+    await post(`/drafts/${d.id}/versions/${p}/approve`);
+    const [o] = (await post(`/drafts/${d.id}/outline/generate`)).body.version_ids;
+    await post(`/drafts/${d.id}/versions/${o}/approve`);
+    const [b] = (await post(`/drafts/${d.id}/body/generate`)).body.version_ids;
+    const e = await post(`/drafts/${d.id}/versions/${b}/edit`, { content: { markdown: "一段目。\n\n二段目。\n" } });
+    const r = await post(`/drafts/${d.id}/versions/${e.body.version_id}/revise`, { start: 1, end: 2, instruction: "短く" });
+    await post(`/drafts/${d.id}/versions/${r.body.version_id}/approve`);
+    const c = await post(`/drafts/${d.id}/complete`);
+    expect(c.status).toBe(200);
+    expect(c.body).toMatchObject({ stage: "done", completed: { body: r.body.version_id } });
+    const f = (await json(`/drafts/${d.id}/feedback`)).body;
+    expect(f).toMatchObject({ format: "feedback-1", stage: "done", brief: { theme: brief.theme } });
+    expect(f.final_markdown).toContain("一段目。");
+    expect(f.events.map((x: any) => x.action)).toEqual(expect.arrayContaining(["edit", "revise", "approve", "complete"]));
+    expect(f.events.find((x: any) => x.action === "revise").note).toMatchObject({ start: 1, end: 2, instruction: "短く" });
+    expect(f.generations.some((g: any) => g.kind === "revise" && g.output)).toBe(true);
+  });
+
+  it("refuses a write made from a view older than the draft", async () => {
+    const d = (await post("/drafts", brief)).body;
+    const seen = d.updated_at;
+    const [p] = (await post(`/drafts/${d.id}/plan/generate`)).body.version_ids;
+    const stale = await json(`/drafts/${d.id}/versions/${p}/approve`, { method: "POST", body: "{}", headers: { "If-Match": seen } });
+    expect(stale.status).toBe(409);
+    const now = (await json(`/drafts/${d.id}`)).body.updated_at;
+    const ok = await json(`/drafts/${d.id}/versions/${p}/approve`, { method: "POST", body: "{}", headers: { "If-Match": now } });
+    expect(ok.status).toBe(200);
+  });
+});
+
 describe("fact check", () => {
   it("says where each fact in a body is backed: the brief, a past article, or nothing", async () => {
     const d = (await post("/drafts", brief)).body;

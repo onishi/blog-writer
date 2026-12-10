@@ -1,4 +1,5 @@
 import { createContext, useContext, useState } from "react";
+import { blockAt, splitBlocks } from "../../../../packages/writing-engine/blocks.ts";
 import { api, ASPECTS, type Pick, picks, STAGE_LABELS } from "../api.ts";
 import { Err, useAction, useApi } from "../hooks.tsx";
 import { BriefForm, type BriefValue } from "./BriefForm.tsx";
@@ -24,8 +25,15 @@ interface Version {
   stale: "brief" | "upstream" | "upstream_stale" | null;
   content: any;
   parent_id: string | null;
+  revision: Revision | null;
   generation_id: string | null;
   created_at: string;
+}
+interface Revision {
+  from: string;
+  start: number;
+  end: number;
+  instruction: string;
 }
 interface Ref {
   id: string;
@@ -202,10 +210,7 @@ export function DraftPage({ id }: { id: string }) {
         ready={current("outline") ? null : "構成を承認すると書けます。"}
         onView={apply}
         render={(c: { markdown: string }, vid: string) => (
-          <>
-            <div className="article">{c.markdown}</div>
-            <Facts draftId={id} vid={vid} />
-          </>
+          <BodyView draftId={id} vid={vid} markdown={c.markdown} revision={d.versions.find((v) => v.id === vid)?.revision ?? null} parent={d.versions.find((v) => v.id === d.versions.find((x) => x.id === vid)?.parent_id)?.content.markdown ?? null} onView={apply} />
         )}
         Editor={BodyEditor}
       />
@@ -318,7 +323,7 @@ function Stage(props: {
         <div key={v.id} className={`card ${v.approved ? "approved" : ""} ${v.status === "rejected" ? "rejected" : ""}`}>
           <div className="row muted">
             {new Date(v.created_at).toLocaleString("ja-JP")}
-            {v.generation_id ? "・生成" : "・編集"}
+            {v.revision ? "・部分修正" : v.generation_id ? "・生成" : "・編集"}
             {v.approved && <span className="badge ok">承認済み</span>}
             {v.status === "rejected" && <span className="badge bad">却下</span>}
             {v.stale && <span className="badge warn">古い</span>}
@@ -534,6 +539,7 @@ function SectionRefs({ refs, onChange, total }: { refs: [string, string[]][]; on
 
 interface Fact {
   text: string;
+  at: number;
   kind: string;
   source: "brief" | "past" | "unknown";
   articles: { id: string; title: string; published_at: string | null }[];
@@ -549,7 +555,7 @@ const FACT_KIND: Record<string, string> = {
 };
 
 /** The facts in a body and where each is backed (依頼・過去記事・要確認). */
-function Facts({ draftId, vid }: { draftId: string; vid: string }) {
+function Facts({ draftId, vid, onFix }: { draftId: string; vid: string; onFix?: (f: Fact) => void }) {
   const r = useApi<{ facts: Fact[] }>(`/drafts/${draftId}/versions/${vid}/facts`);
   if (r.error) return <Err error={r.error} />;
   if (!r.data) return <p className="muted">事実を確かめています…</p>;
@@ -568,7 +574,12 @@ function Facts({ draftId, vid }: { draftId: string; vid: string }) {
           <ul>
             {unknown.map((f) => (
               <li key={f.text}>
-                {f.text} <span className="muted">（{FACT_KIND[f.kind] ?? f.kind}）</span>
+                {f.text} <span className="muted">（{FACT_KIND[f.kind] ?? f.kind}）</span>{" "}
+                {onFix && (
+                  <button type="button" onClick={() => onFix(f)}>
+                    直す
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -596,5 +607,109 @@ function Facts({ draftId, vid }: { draftId: string; vid: string }) {
       )}
       <div className="muted">依頼にある {by("brief").length}</div>
     </div>
+  );
+}
+
+const blockRange = (start: number, end: number) => (end - start === 1 ? `第 ${start + 1} ブロック` : `第 ${start + 1}〜${end} ブロック`);
+
+/** A body: its text by blocks, the fact check, and partial revision (Phase 6). */
+function BodyView(props: {
+  draftId: string;
+  vid: string;
+  markdown: string;
+  revision: Revision | null;
+  parent: string | null;
+  onView: (v: View) => void;
+}) {
+  const blocks = splitBlocks(props.markdown);
+  const [sel, setSel] = useState<[number, number] | null>(null);
+  const [instruction, setInstruction] = useState("");
+  const [compare, setCompare] = useState(false);
+  const act = useAction();
+  const pick = (i: number) => {
+    if (!sel) return setSel([i, i + 1]);
+    if (i >= sel[0] && i < sel[1]) return setSel(sel[1] - sel[0] === 1 ? null : [i, i + 1]);
+    setSel([Math.min(sel[0], i), Math.max(sel[1], i + 1)]);
+  };
+  const rev = props.revision;
+  const old = rev && props.parent ? splitBlocks(props.parent).slice(rev.start, rev.end) : null;
+  const newEnd = rev && props.parent ? rev.end + blocks.length - splitBlocks(props.parent).length : 0;
+  return (
+    <>
+      {rev && (
+        <div className="muted">
+          {blockRange(rev.start, rev.end)}を「{rev.instruction}」で直した版{" "}
+          {old && (
+            <button type="button" onClick={() => setCompare(!compare)}>
+              {compare ? "比べるのをやめる" : "修正前と比べる"}
+            </button>
+          )}
+        </div>
+      )}
+      {compare && old && (
+        <div className="compare">
+          <div>
+            <strong>修正前</strong>
+            {old.map((b, i) => (
+              <p key={i} className="del">{b}</p>
+            ))}
+          </div>
+          <div>
+            <strong>修正後</strong>
+            {blocks.slice(rev!.start, newEnd).map((b, i) => (
+              <p key={i} className="ins">{b}</p>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="article blocks">
+        {blocks.map((b, i) => (
+          <div
+            key={i}
+            className={`block ${sel && i >= sel[0] && i < sel[1] ? "selected" : ""} ${rev && i >= rev.start && i < newEnd ? "changed" : ""}`}
+            onClick={() => pick(i)}
+            title="クリックで選ぶ（続けて押すと範囲を広げる）"
+          >
+            {b}
+          </div>
+        ))}
+      </div>
+      <Facts
+        draftId={props.draftId}
+        vid={props.vid}
+        onFix={(f) => {
+          const i = blockAt(props.markdown, f.at);
+          setSel([i, i + 1]);
+          setInstruction(`「${f.text}」は依頼にも過去記事にもないので、使わずに、ぼかして書き直す`);
+        }}
+      />
+      {sel && (
+        <div className="revise">
+          <strong>{blockRange(sel[0], sel[1])}を直す</strong>
+          <span className="muted">（ほかの部分は変わりません。直した結果は新しい版になります）</span>
+          <textarea rows={2} value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="例：半分に短くする／もっとくだけた感じに／この段落の事実をぼかす" />
+          <Err error={act.error} />
+          <div className="row">
+            <button
+              className="primary"
+              disabled={act.busy || !instruction.trim()}
+              onClick={() =>
+                act.run(async () => {
+                  const r = await api(`/drafts/${props.draftId}/versions/${props.vid}/revise`, { body: { start: sel[0], end: sel[1], instruction } });
+                  props.onView(r.draft);
+                  setSel(null);
+                  setInstruction("");
+                })
+              }
+            >
+              {act.busy ? "直しています…" : "この部分を直す"}
+            </button>
+            <button type="button" onClick={() => setSel(null)}>
+              選ぶのをやめる
+            </button>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

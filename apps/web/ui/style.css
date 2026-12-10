@@ -55,3 +55,11 @@ td, th { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: lef
 .account { margin-left: auto; display: flex; gap: 8px; align-items: center; }
 .facts { margin-top: 12px; padding: 10px 12px; background: #fffaf0; border: 1px solid var(--line); border-radius: 6px; }
 .facts ul { margin: 4px 0; }
+.blocks .block { padding: 2px 6px; margin: 0 -6px 0.8em; border-radius: 4px; cursor: pointer; white-space: pre-wrap; }
+.blocks .block:hover { background: #f2f4f8; }
+.blocks .block.selected { background: #e3ecff; outline: 1px solid #8aa8ff; }
+.blocks .block.changed { border-left: 3px solid var(--ok); }
+.revise { margin-top: 10px; padding: 10px 12px; border: 1px solid #8aa8ff; border-radius: 6px; background: #f6f9ff; }
+.compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 8px 0; }
+.compare .del { background: #fdecec; white-space: pre-wrap; }
+.compare .ins { background: #eaf7ea; white-space: pre-wrap; }

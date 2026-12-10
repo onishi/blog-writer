@@ -1,5 +1,6 @@
 import { createContext, useContext, useState } from "react";
 import { blockAt, splitBlocks } from "../../../../packages/writing-engine/blocks.ts";
+import { MarkdownBlock } from "../Markdown.tsx";
 import { api, ASPECTS, type Pick, picks, seenDrafts, STAGE_LABELS } from "../api.ts";
 import { Err, useAction, useApi } from "../hooks.tsx";
 import { BriefForm, type BriefValue } from "./BriefForm.tsx";
@@ -639,6 +640,7 @@ function BodyView(props: {
   const [sel, setSel] = useState<[number, number] | null>(null);
   const [instruction, setInstruction] = useState("");
   const [compare, setCompare] = useState(false);
+  const [raw, setRaw] = useState(false);
   const act = useAction();
   const pick = (i: number) => {
     if (isLocked(i)) return;
@@ -679,7 +681,15 @@ function BodyView(props: {
           </div>
         </div>
       )}
-      <div className="article blocks">
+      <div className="row view-toggle">
+        <button type="button" className={raw ? "" : "on"} onClick={() => setRaw(false)}>
+          プレビュー
+        </button>
+        <button type="button" className={raw ? "on" : ""} onClick={() => setRaw(true)}>
+          Markdown
+        </button>
+      </div>
+      <div className={`article blocks ${raw ? "" : "preview"}`}>
         {blocks.map((b, i) => (
           <div
             key={i}
@@ -699,7 +709,7 @@ function BodyView(props: {
             >
               {isLocked(i) ? "🔒" : "🔓"}
             </button>
-            {b}
+            {raw ? b : <MarkdownBlock text={b} />}
           </div>
         ))}
       </div>

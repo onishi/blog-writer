@@ -68,3 +68,15 @@ td, th { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: lef
 .blocks .block:hover .lock, .blocks .block.locked .lock { opacity: 1; }
 .blocks .block.locked { background: #f5f5f5; color: #555; cursor: default; }
 .blocks .block.locked { border-left: 3px solid #999; }
+.view-toggle { gap: 0; margin-bottom: 4px; }
+.view-toggle button { border-radius: 0; font-size: 12px; padding: 2px 10px; }
+.view-toggle button:first-child { border-radius: 4px 0 0 4px; }
+.view-toggle button:last-child { border-radius: 0 4px 4px 0; }
+.view-toggle button.on { background: #e3ecff; border-color: #8aa8ff; }
+.article.preview { white-space: normal; line-height: 1.8; }
+.article.preview .block { white-space: normal; }
+.article.preview .md-h { margin: 0.3em 0 0; font-size: 1.15em; }
+.article.preview .md-p, .article.preview .md-list, .article.preview .md-quote { margin: 0; }
+.article.preview .md-quote { border-left: 3px solid var(--line); padding-left: 10px; color: #555; }
+.article.preview .md-code { background: #f5f5f5; padding: 8px; overflow: auto; margin: 0; }
+.article.preview code { background: #f2f2f2; padding: 0 3px; border-radius: 3px; }

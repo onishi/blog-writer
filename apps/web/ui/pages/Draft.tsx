@@ -201,7 +201,12 @@ export function DraftPage({ id }: { id: string }) {
         versions={d.versions}
         ready={current("outline") ? null : "構成を承認すると書けます。"}
         onView={apply}
-        render={(c: { markdown: string }) => <div className="article">{c.markdown}</div>}
+        render={(c: { markdown: string }, vid: string) => (
+          <>
+            <div className="article">{c.markdown}</div>
+            <Facts draftId={id} vid={vid} />
+          </>
+        )}
         Editor={BodyEditor}
       />
 
@@ -263,7 +268,7 @@ function Stage(props: {
   versions: Version[];
   ready: string | null;
   onView: (v: View) => void;
-  render: (content: any) => React.ReactNode;
+  render: (content: any, versionId: string) => React.ReactNode;
   Editor: (p: { initial: any; onSave: (c: any) => void; onCancel: () => void; busy: boolean }) => React.ReactNode;
 }) {
   const [note, setNote] = useState("");
@@ -329,7 +334,7 @@ function Stage(props: {
             />
           ) : (
             <>
-              {props.render(v.content)}
+              {props.render(v.content, v.id)}
               {v.stale && <p className="muted">古い理由：{STALE[v.stale]}</p>}
               <div className="row" style={{ marginTop: 8 }}>
                 {!v.approved && !v.stale && v.status === "proposed" && (
@@ -524,5 +529,72 @@ function SectionRefs({ refs, onChange, total }: { refs: [string, string[]][]; on
       )}
       {!full && !open.length && <p className="muted">候補は過去記事調査の記事と、記事ライブラリで「参考にする」を押した記事です。</p>}
     </>
+  );
+}
+
+interface Fact {
+  text: string;
+  kind: string;
+  source: "brief" | "past" | "unknown";
+  articles: { id: string; title: string; published_at: string | null }[];
+}
+const FACT_KIND: Record<string, string> = {
+  number: "数・回数",
+  place: "地名",
+  institution: "施設",
+  person: "人",
+  speech: "人の言葉",
+  name: "名前",
+  detail: "部位・左右",
+};
+
+/** The facts in a body and where each is backed (依頼・過去記事・要確認). */
+function Facts({ draftId, vid }: { draftId: string; vid: string }) {
+  const r = useApi<{ facts: Fact[] }>(`/drafts/${draftId}/versions/${vid}/facts`);
+  if (r.error) return <Err error={r.error} />;
+  if (!r.data) return <p className="muted">事実を確かめています…</p>;
+  const by = (s: Fact["source"]) => r.data!.facts.filter((f) => f.source === s);
+  // names (カタカナ語・英単語) are mostly ordinary words: shown apart, not counted as 要確認
+  const unknown = by("unknown").filter((f) => f.kind !== "name");
+  const names = by("unknown").filter((f) => f.kind === "name");
+  const past = by("past");
+  return (
+    <div className="facts">
+      <strong>事実の確認</strong>
+      <span className="muted">（本文の具体的な言葉が、依頼か過去記事にあるか。言葉で探すので、見落としも誤りもあります）</span>
+      {unknown.length ? (
+        <div>
+          <span className="badge warn">要確認 {unknown.length}</span> 依頼にも過去記事にもない：
+          <ul>
+            {unknown.map((f) => (
+              <li key={f.text}>
+                {f.text} <span className="muted">（{FACT_KIND[f.kind] ?? f.kind}）</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <div className="muted">依頼にも過去記事にもない言葉は見つかりませんでした。</div>
+      )}
+      {names.length > 0 && (
+        <details>
+          <summary>依頼にも過去記事にもない名前 {names.length}（ふつうの言葉が多い。製品名・サービス名なら確かめる）</summary>
+          <div>{names.map((f) => f.text).join("、")}</div>
+        </details>
+      )}
+      {past.length > 0 && (
+        <details>
+          <summary>過去記事にある {past.length}</summary>
+          <ul>
+            {past.map((f) => (
+              <li key={f.text}>
+                {f.text} <span className="muted">← {f.articles.map((a) => a.title).join("、")}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <div className="muted">依頼にある {by("brief").length}</div>
+    </div>
   );
 }

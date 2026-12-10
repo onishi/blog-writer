@@ -13,6 +13,7 @@
 //   input hash and references.
 
 import { type Brief, makeBrief, type PromptOptions } from "../../../packages/writing-engine/engine.ts";
+import { checkFacts, FACTS_VERSION } from "../../../packages/writing-engine/facts.ts";
 import {
   bodyStagePrompt,
   checkBody,
@@ -448,6 +449,18 @@ async function version(env: Env, draftId: string, vid: string): Promise<VersionR
   const v = await env.DB.prepare("SELECT * FROM draft_versions WHERE id = ? AND draft_id = ?").bind(vid, draftId).first<VersionRow>();
   if (!v) throw new RegistryError(`no version ${vid} in draft ${draftId}`, 404);
   return v;
+}
+
+/** The facts in a body version and where each is backed: the brief, the author's past
+ * articles in the draft's artifact, or neither (要確認). packages/writing-engine/facts.ts. */
+export async function facts(env: Env, id: string, vid: string) {
+  const d = await row(env, id);
+  const v = await version(env, id, vid);
+  if (v.kind !== "body") throw new RegistryError("facts are checked in a body", 400);
+  const engine = await registry.engineFor(env, d.artifact_id);
+  const brief = JSON.parse(d.brief) as Brief;
+  const found = checkFacts((JSON.parse(v.content) as { markdown: string }).markdown, brief, engine.corpus, engine.common);
+  return { version: FACTS_VERSION, artifact_id: engine.artifactId, facts: found };
 }
 
 /** The author's edit: a new version made from `vid`, for the current brief. */

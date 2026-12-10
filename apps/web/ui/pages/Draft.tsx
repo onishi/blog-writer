@@ -1,6 +1,6 @@
 import { createContext, useContext, useState } from "react";
 import { blockAt, splitBlocks } from "../../../../packages/writing-engine/blocks.ts";
-import { api, ASPECTS, type Pick, picks, STAGE_LABELS } from "../api.ts";
+import { api, ASPECTS, type Pick, picks, seenDrafts, STAGE_LABELS } from "../api.ts";
 import { Err, useAction, useApi } from "../hooks.tsx";
 import { BriefForm, type BriefValue } from "./BriefForm.tsx";
 
@@ -65,6 +65,9 @@ interface View {
   brief_rev: number;
   versions: Version[];
   generations: Generation[];
+  approved: { plan: string | null; outline: string | null; body: string | null };
+  completed: { body: string; at: string } | null;
+  updated_at: string;
 }
 
 const STALE: Record<string, string> = {
@@ -94,6 +97,7 @@ export function DraftPage({ id }: { id: string }) {
   if (draft.error) return <Err error={draft.error} />;
   if (!d) return <p className="muted">読み込み中…</p>;
 
+  seenDrafts.set(id, d.updated_at);
   const apply = (v: View) => draft.setData(v);
   const current = (k: Kind) => d.versions.find((v) => v.kind === k && v.approved && !v.stale);
   const stageIndex = KINDS.indexOf(d.stage as Kind);
@@ -111,7 +115,7 @@ export function DraftPage({ id }: { id: string }) {
     <Articles.Provider value={articles}>
       <h1>{d.brief.theme}</h1>
       <div className="steps">
-        {[...KINDS, "proofread"].map((k, i) => (
+        {[...KINDS, "proofread", "done"].map((k, i) => (
           <span key={k} className={d.stage === k ? "now" : stageIndex === -1 || i < stageIndex ? "done" : ""}>
             {STAGE_LABELS[k]}
           </span>
@@ -215,6 +219,7 @@ export function DraftPage({ id }: { id: string }) {
         )}
         Editor={BodyEditor}
       />
+      {(d.stage === "proofread" || d.stage === "done") && <Finish view={d} onView={apply} />}
 
       <h2>生成の記録</h2>
       <table>
@@ -737,5 +742,58 @@ function BodyView(props: {
         </div>
       )}
     </>
+  );
+}
+
+/** 完成: finish with the approved body; copy or download it, and the draft's feedback. */
+function Finish({ view, onView }: { view: View; onView: (v: View) => void }) {
+  const act = useAction();
+  const [copied, setCopied] = useState(false);
+  const body = view.versions.find((v) => v.id === view.approved.body);
+  const markdown: string = body?.content.markdown ?? "";
+  const save = (name: string, text: string, type: string) => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  const done = view.stage === "done";
+  return (
+    <section className={`card finish ${done ? "approved" : ""}`}>
+      <h2>完成</h2>
+      <p className="muted">
+        {done
+          ? `${new Date(view.completed!.at!).toLocaleString()} に完成にしました。この版が記事の完成形として、学習のフィードバックに使われます。`
+          : "承認した本文で記事を完成にします。直した前後や指示は、学習のフィードバックとして残ります。完成にしたあとも直せます。"}
+      </p>
+      <Err error={act.error} />
+      <div className="row">
+        {!done && (
+          <button className="primary" disabled={act.busy} onClick={() => act.run(async () => onView(await api(`/drafts/${view.id}/complete`, { body: {} })))}>
+            完成にする
+          </button>
+        )}
+        <button
+          onClick={() =>
+            act.run(async () => {
+              await navigator.clipboard.writeText(markdown);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            })
+          }
+        >
+          {copied ? "コピーしました" : "Markdown をコピー"}
+        </button>
+        <button onClick={() => save(`${view.brief.theme.slice(0, 40) || "article"}.md`, markdown, "text/markdown")}>Markdown をダウンロード</button>
+        <button
+          onClick={() =>
+            act.run(async () => save(`${view.id}-feedback.json`, JSON.stringify(await api(`/drafts/${view.id}/feedback`), null, 2), "application/json"))
+          }
+        >
+          フィードバックを書き出す
+        </button>
+      </div>
+    </section>
   );
 }

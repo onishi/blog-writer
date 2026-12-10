@@ -68,6 +68,8 @@ interface DraftRow {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  completed_body_id: string | null;
+  completed_at: string | null;
 }
 
 interface VersionRow {
@@ -228,7 +230,8 @@ export async function view(env: Env, id: string) {
     return a && !staleness(d, byId, byId.get(a)!) ? a : null;
   };
   // the first stage without a current approval is where the author is
-  const stage = !current("plan") ? "plan" : !current("outline") ? "outline" : !current("body") ? "body" : "proofread";
+  const body = current("body");
+  const stage = !current("plan") ? "plan" : !current("outline") ? "outline" : !body ? "body" : d.completed_body_id === body ? "done" : "proofread";
   const gens = await env.DB.prepare(
     "SELECT id, kind, artifact_id, provider, model, prompt_version, input_hash, refs, cluster, input_tokens, output_tokens, duration_ms, error, created_at" +
       " FROM generations WHERE draft_id = ? ORDER BY created_at, id",
@@ -243,6 +246,7 @@ export async function view(env: Env, id: string) {
     options: JSON.parse(d.options) as Options,
     brief_rev: d.brief_rev,
     approved: { plan: d.approved_plan_id, outline: d.approved_outline_id, body: d.approved_body_id },
+    completed: d.completed_body_id ? { body: d.completed_body_id, at: d.completed_at } : null,
     versions: shown,
     generations: gens.results.map((g) => ({ ...g, refs: JSON.parse(g.refs as string) })),
     created_by: d.created_by,
@@ -651,6 +655,70 @@ export async function setLock(env: Env, id: string, vid: string, input: { block?
       ? env.DB.prepare("INSERT OR IGNORE INTO draft_locks (draft_id, block_key, actor, created_at) VALUES (?, ?, ?, ?)").bind(id, key, actor, now())
       : env.DB.prepare("DELETE FROM draft_locks WHERE draft_id = ? AND block_key = ?").bind(id, key),
     event(env, id, input.locked ? "lock" : "unlock", vid, actor, JSON.stringify({ block: i, key })),
+    env.DB.prepare("UPDATE drafts SET updated_at = ? WHERE id = ?").bind(now(), id),
   ]);
   return view(env, id);
 }
+
+// -- optimistic concurrency, 完成, feedback (Phase 6) ---------------------------------------------
+
+/** Refuse a write made from a stale view: `seen` is the draft's updated_at the client loaded. */
+export async function checkSeen(env: Env, id: string, seen: string) {
+  const d = await env.DB.prepare("SELECT updated_at FROM drafts WHERE id = ?").bind(id).first<{ updated_at: string }>();
+  if (d && d.updated_at !== seen) {
+    throw new RegistryError("this draft was changed after you loaded it (another tab or person); reload and try again", 409);
+  }
+}
+
+/** Finish the article with the current approved body. */
+export async function complete(env: Env, id: string, actor: string | null) {
+  const v = await view(env, id);
+  if (v.stage !== "proofread" && v.stage !== "done") throw new RegistryError("approve a body that is up to date first", 409);
+  const body = v.approved.body!;
+  const at = now();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE drafts SET completed_body_id = ?, completed_at = ?, updated_at = ? WHERE id = ?").bind(body, at, at, id),
+    event(env, id, "complete", body, actor),
+  ]);
+  return view(env, id);
+}
+
+export const FEEDBACK_VERSION = "feedback-1";
+
+/**
+ * Everything the author did on a draft, for learning (Phase 7): the brief, every version with
+ * where it came from (generation, edit, partial revision and its instruction), the approvals and
+ * rejections in order, the generations with their outputs, and the finished body.
+ */
+export async function feedback(env: Env, id: string) {
+  const v = await view(env, id);
+  const events = await env.DB.prepare("SELECT action, version_id, actor, note, created_at FROM draft_events WHERE draft_id = ? ORDER BY created_at, rowid")
+    .bind(id)
+    .all<Record<string, unknown>>();
+  const gens = await env.DB.prepare("SELECT id, kind, prompt_version, model, output, error, created_at FROM generations WHERE draft_id = ? ORDER BY created_at, id")
+    .bind(id)
+    .all<Record<string, unknown>>();
+  const finished = v.completed ? v.versions.find((x) => x.id === v.completed!.body) : null;
+  return {
+    format: FEEDBACK_VERSION,
+    draft_id: v.id,
+    artifact_id: v.artifact_id,
+    brief: v.brief,
+    options: v.options,
+    completed: v.completed,
+    stage: v.stage,
+    final_markdown: finished ? (finished.content as { markdown: string }).markdown : null,
+    versions: v.versions.map(({ approved, stale, ...x }) => ({ ...x, approved, stale })),
+    events: events.results.map((e) => ({ ...e, note: parseNote(e.note as string | null) })),
+    generations: gens.results,
+  };
+}
+
+const parseNote = (n: string | null) => {
+  if (n == null) return null;
+  try {
+    return JSON.parse(n);
+  } catch {
+    return n;
+  }
+};

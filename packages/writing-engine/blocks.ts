@@ -41,3 +41,14 @@ export function blockAt(markdown: string, at: number): number {
   const before = [...markdown].slice(0, at).join("");
   return Math.max(0, splitBlocks(before + "\u0000").length - 1);
 }
+
+/** A key for a block's text (FNV-1a over UTF-16, trimmed), the same in the Worker and the UI. */
+export function blockKey(block: string): string {
+  let h = 0x811c9dc5;
+  const s = block.trim();
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `b${h.toString(16).padStart(8, "0")}${s.length.toString(36)}`;
+}

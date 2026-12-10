@@ -56,7 +56,7 @@ const PATTERNS: [Fact["kind"], RegExp][] = [
 ];
 
 // words that look like facts but are part of ordinary writing
-const ORDINARY = new Set(["先生", "一度", "二度", "一日", "一年", "一回", "一人", "毎日", "今日", "一つ"]);
+const ORDINARY = new Set(["通院", "入院", "退院", "病院", "先生", "一度", "二度", "一日", "一年", "一回", "一人", "毎日", "今日", "一つ"]);
 const PLACE_WORDS = /^(?:市|区|町|村|郡)|(?:地区|都市|町村)$/u;
 
 const norm = (s: string) => s.normalize("NFKC").toLowerCase();

@@ -11,7 +11,7 @@ export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
 const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models";
 
 export interface LLMRequest {
-  kind: "plan" | "outline" | "body";
+  kind: "plan" | "outline" | "body" | "revise";
   system: string;
   user: string;
   schema: object | null; // JSON Schema of the answer; null for Markdown
@@ -142,6 +142,9 @@ const fake: Provider = {
         { heading: "まとめ", role: "締め", points: ["振り返り"], length: Math.round(total * 0.2) },
       ];
       text = JSON.stringify({ sections });
+    } else if (req.kind === "revise") {
+      const r = req.hints as { target?: string; instruction?: string };
+      text = `${r.target ?? ""}（${r.instruction ?? ""}のとおり直した）`;
     } else {
       const secs = h.outline?.sections ?? [];
       text = secs.map((s) => (s.heading ? `## ${s.heading}\n\n` : "") + s.points.map((p) => `${p}について書く。`).join("\n")).join("\n\n");

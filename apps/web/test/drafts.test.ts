@@ -249,6 +249,47 @@ describe("reference scope", () => {
   });
 });
 
+describe("partial revision", () => {
+  async function withBody() {
+    const d = (await post("/drafts", brief)).body;
+    const [p] = (await post(`/drafts/${d.id}/plan/generate`)).body.version_ids;
+    await post(`/drafts/${d.id}/versions/${p}/approve`);
+    const [o] = (await post(`/drafts/${d.id}/outline/generate`)).body.version_ids;
+    await post(`/drafts/${d.id}/versions/${o}/approve`);
+    const [b] = (await post(`/drafts/${d.id}/body/generate`)).body.version_ids;
+    const md = "書き出しの段落。\n\n## その1\n\n公園の段落。\n\n## その2\n\n桜の段落。\n長めに続く。\n\n## まとめ\n\n締めの段落。\n";
+    const e = await post(`/drafts/${d.id}/versions/${b}/edit`, { content: { markdown: md } });
+    return { id: d.id, vid: e.body.version_id as string, md };
+  }
+
+  it("rewrites only the chosen blocks and keeps the rest as it was", async () => {
+    const { id, vid } = await withBody();
+    // blocks: 0 書き出し, 1 ## その1, 2 公園, 3 ## その2, 4 桜, 5 ## まとめ, 6 締め
+    const r = await post(`/drafts/${id}/versions/${vid}/revise`, { start: 4, end: 5, instruction: "半分に短くする" });
+    expect(r.status).toBe(201);
+    const nv = r.body.draft.versions.find((v: any) => v.id === r.body.version_id);
+    expect(nv).toMatchObject({ kind: "body", status: "proposed", parent_id: vid, revision: { from: vid, start: 4, end: 5, instruction: "半分に短くする" } });
+    const before = r.body.draft.versions.find((v: any) => v.id === vid).content.markdown.split("\n\n");
+    const after = nv.content.markdown.split("\n\n");
+    expect(after.length).toBe(before.length);
+    after.forEach((b: string, i: number) => (i === 4 ? expect(b).not.toBe(before[i]) : expect(b).toBe(before[i])));
+    expect(after[4]).toContain("半分に短くする");
+    const g = r.body.draft.generations.at(-1);
+    expect(g).toMatchObject({ kind: "revise", prompt_version: "revise-1+render-3" });
+    // the version it came from is kept as it was
+    expect(before[4]).toBe("桜の段落。\n長めに続く。");
+  });
+
+  it("checks the range, the instruction and the kind", async () => {
+    const { id, vid } = await withBody();
+    for (const b of [{ start: 3, end: 3, instruction: "x" }, { start: -1, end: 1, instruction: "x" }, { start: 0, end: 99, instruction: "x" }, { start: 0, end: 1, instruction: " " }]) {
+      expect((await post(`/drafts/${id}/versions/${vid}/revise`, b)).status).toBe(400);
+    }
+    const plan = (await json(`/drafts/${id}`)).body.versions.find((v: any) => v.kind === "plan");
+    expect((await post(`/drafts/${id}/versions/${plan.id}/revise`, { start: 0, end: 1, instruction: "x" })).status).toBe(400);
+  });
+});
+
 describe("fact check", () => {
   it("says where each fact in a body is backed: the brief, a past article, or nothing", async () => {
     const d = (await post("/drafts", brief)).body;

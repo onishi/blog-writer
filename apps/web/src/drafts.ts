@@ -13,6 +13,7 @@
 //   input hash and references.
 
 import { type Brief, makeBrief, type PromptOptions } from "../../../packages/writing-engine/engine.ts";
+import { joinBlocks, spliceBlocks, splitBlocks } from "../../../packages/writing-engine/blocks.ts";
 import { checkFacts, FACTS_VERSION } from "../../../packages/writing-engine/facts.ts";
 import {
   bodyStagePrompt,
@@ -21,6 +22,7 @@ import {
   checkPlan,
   type Outline,
   outlineRefs,
+  reviseStagePrompt,
   outlineStagePrompt,
   PLAN_CANDIDATES,
   type Plan,
@@ -200,6 +202,10 @@ export async function view(env: Env, id: string) {
   const d = await row(env, id);
   const vs = await versions(env, id);
   const byId = new Map(vs.map((v) => [v.id, v]));
+  const revs = await env.DB.prepare("SELECT version_id, note FROM draft_events WHERE draft_id = ? AND action = 'revise'")
+    .bind(id)
+    .all<{ version_id: string; note: string }>();
+  const revision = new Map(revs.results.map((r) => [r.version_id, JSON.parse(r.note) as { from: string; start: number; end: number; instruction: string }]));
   const shown = vs.map((v) => ({
     id: v.id,
     kind: v.kind,
@@ -209,6 +215,7 @@ export async function view(env: Env, id: string) {
     content: JSON.parse(v.content),
     based_on: v.based_on,
     parent_id: v.parent_id,
+    revision: revision.get(v.id) ?? null, // a partial revision: from which version, which blocks, the instruction
     generation_id: v.generation_id,
     actor: v.actor,
     created_at: v.created_at,
@@ -449,6 +456,77 @@ async function version(env: Env, draftId: string, vid: string): Promise<VersionR
   const v = await env.DB.prepare("SELECT * FROM draft_versions WHERE id = ? AND draft_id = ?").bind(vid, draftId).first<VersionRow>();
   if (!v) throw new RegistryError(`no version ${vid} in draft ${draftId}`, 404);
   return v;
+}
+
+export const MAX_INSTRUCTION = 2000;
+
+/**
+ * Rewrite part of a body: blocks [start, end) of version `vid`, by the author's instruction
+ * (Phase 6). The model writes only that part; the rest is copied from `vid` unchanged, so text
+ * outside the range cannot change. The result is a new proposed body version made from `vid`
+ * (parent_id), with the same upstream; the instruction and the range go in the draft's events.
+ */
+export async function revise(
+  env: Env,
+  llm: Provider,
+  id: string,
+  vid: string,
+  input: { start?: unknown; end?: unknown; instruction?: unknown },
+  actor: string | null,
+) {
+  const d = await row(env, id);
+  const v = await version(env, id, vid);
+  if (v.kind !== "body") throw new RegistryError("only a body is revised in parts", 400);
+  const blocks = splitBlocks((JSON.parse(v.content) as { markdown: string }).markdown);
+  const start = Number(input.start);
+  const end = Number(input.end);
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > blocks.length) {
+    throw new RegistryError(`start and end must pick blocks: 0 <= start < end <= ${blocks.length}`, 400);
+  }
+  const instruction = typeof input.instruction === "string" ? input.instruction.trim() : "";
+  if (!instruction) throw new RegistryError("an instruction is needed", 400);
+  if (instruction.length > MAX_INSTRUCTION) throw new RegistryError(`the instruction is longer than ${MAX_INSTRUCTION} characters`, 400);
+
+  const brief = JSON.parse(d.brief) as Brief;
+  const engine = await registry.engineFor(env, d.artifact_id);
+  const prompt = reviseStagePrompt(engine, brief, blocks, start, end, instruction, promptOptions(JSON.parse(d.options) as Options));
+  const hints = { target: blocks.slice(start, end).join("\n\n"), instruction };
+  const genId = ulid("gen");
+  const refs = prompt.references.map((r) => ({ id: r.article.id, title: r.article.title, role: r.role, aspects: r.aspects }));
+  const inputHash = await sha256(JSON.stringify({ model: llm.model, v: prompt.promptVersion, s: prompt.system, u: prompt.user }));
+  const record = (out: { output?: string; error?: string; res?: Awaited<ReturnType<Provider["complete"]>>; ms: number }) =>
+    env.DB.prepare(
+      "INSERT INTO generations (id, draft_id, kind, artifact_id, provider, model, prompt_version, input_hash, refs, cluster, output," +
+        " input_tokens, output_tokens, stop_reason, duration_ms, error, actor, created_at) VALUES (?, ?, 'revise', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ).bind(
+      genId, id, engine.artifactId, llm.name, out.res?.model ?? llm.model, prompt.promptVersion, inputHash, JSON.stringify(refs),
+      prompt.cluster, out.output ?? null, out.res?.inputTokens ?? null, out.res?.outputTokens ?? null, out.res?.stopReason ?? null,
+      out.ms, out.error ?? null, actor, now(),
+    );
+  const started = Date.now();
+  let res;
+  let replacement: string;
+  try {
+    res = await llm.complete({ kind: "revise", system: prompt.system, user: prompt.user, schema: null, hints });
+    replacement = res.text.replace(/<\/?target>/g, "").trim();
+    if (!replacement) throw new ParseError("the model's revision is empty");
+  } catch (e) {
+    await record({ error: (e as Error).message, res, output: res?.text, ms: Date.now() - started }).run();
+    throw e;
+  }
+  const content = checkBody({ markdown: joinBlocks(spliceBlocks(blocks, start, end, replacement)) });
+  const nid = ulid("dv");
+  const at = now();
+  await env.DB.batch([
+    record({ res, output: res.text, ms: Date.now() - started }),
+    env.DB.prepare(
+      "INSERT INTO draft_versions (id, draft_id, kind, status, content, brief_rev, based_on, parent_id, generation_id, actor, created_at)" +
+        " VALUES (?, ?, 'body', 'proposed', ?, ?, ?, ?, ?, ?, ?)",
+    ).bind(nid, id, JSON.stringify(content), d.brief_rev, v.based_on, v.id, genId, actor, at),
+    event(env, id, "revise", nid, actor, JSON.stringify({ from: v.id, start, end, instruction })),
+    env.DB.prepare("UPDATE drafts SET updated_at = ? WHERE id = ?").bind(at, id),
+  ]);
+  return { version_id: nid, generation_id: genId, draft: await view(env, id) };
 }
 
 /** The facts in a body version and where each is backed: the brief, the author's past

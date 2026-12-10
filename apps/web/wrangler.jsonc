@@ -7,6 +7,8 @@
   // served at the custom domain only; Cloudflare Access protects that host
   "routes": [{ "pattern": "blog-writer.wagaya.org", "custom_domain": true }],
   "workers_dev": false,
+  // wrangler dev: keep requests addressed to localhost (AUTH_MODE=local accepts only those)
+  "dev": { "host": "localhost" },
   // node:crypto for artifact hashes (packages/artifact-loader/core.mjs)
   "compatibility_flags": ["nodejs_compat"],
   // the screens (ui/, built into dist/ by `npm run build`); the Worker answers /api first

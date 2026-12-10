@@ -111,7 +111,9 @@
   - 済み：D1 `blog-writer`（マイグレーション 0001・0002 適用）、R2 `blog-writer-artifacts`、Worker `blog-writer`（workers.dev）。
   - ログインを設定していないので、`/api/*` はすべて 503 で拒否する。画面（静的ファイル）と `/health` だけが開く。
   - 2026-12-10：置き場所を `blog-writer.wagaya.org` にし、ログインを Wagaya ID にした（ADR 0014）。
-  - 残り：Wagaya ID へのアプリ登録、秘密の値（`WAGAYA_CLIENT_SECRET`・`SESSION_SECRET`・`ALLOWED_SUBS`・`SERVICE_TOKEN`・`GEMINI_API_KEY`）、成果物のアップロードと有効化。
+  - 2026-12-10：Wagaya ID にアプリを登録し、秘密の値（`GEMINI_API_KEY` 以外）を置いた。本人のログインを確かめ、成果物 `wm_66a615bc476d680ea6aaaadf`（記事 111 件）を送って有効にした。
+  - 残り：`GEMINI_API_KEY` を置き、Cloudflare 上でテーマ入力から本文生成まで通す（完了条件「ローカル停止中も執筆できる」の確認）。
+  - 気づいた点：Wagaya ID のログイン画面は、署名付きの値が 60 秒で切れる。それより後に「Google でログイン」を押すと失敗するので、アプリから開き直す。
 - 5-C：意味検索の検討。
 - 5-D の残り：
   - 段階生成の改善。下の比較で、一度に書くより遠かった。

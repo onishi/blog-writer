@@ -249,6 +249,31 @@ describe("reference scope", () => {
   });
 });
 
+describe("fact check", () => {
+  it("says where each fact in a body is backed: the brief, a past article, or nothing", async () => {
+    const d = (await post("/drafts", brief)).body;
+    const [p] = (await post(`/drafts/${d.id}/plan/generate`)).body.version_ids;
+    await post(`/drafts/${d.id}/versions/${p}/approve`);
+    const [o] = (await post(`/drafts/${d.id}/outline/generate`)).body.version_ids;
+    await post(`/drafts/${d.id}/versions/${o}/approve`);
+    const [b] = (await post(`/drafts/${d.id}/body/generate`)).body.version_ids;
+    const past = (await json("/articles?limit=1")).body.articles[0];
+    const pastText = (await json(`/articles/${past.id}`)).body.text as string;
+    const word = pastText.match(/[ァ-ヴー]{5,}|[A-Za-z]{4,}/u)?.[0];
+    const md = `近所の公園を歩いた。整骨院に週に三度通い、「もう大丈夫」と言われた。${word ?? ""}`;
+    const e = await post(`/drafts/${d.id}/versions/${b}/edit`, { content: { markdown: md } });
+    const r = await json(`/drafts/${d.id}/versions/${e.body.version_id}/facts`);
+    expect(r.status).toBe(200);
+    const src = Object.fromEntries(r.body.facts.map((f: any) => [f.text, f.source]));
+    expect(src["整骨院"]).toBe("unknown");
+    expect(src["週に三度"]).toBe("unknown");
+    expect(src["「もう大丈夫」"]).toBe("unknown");
+    if (word && !src[word]) throw new Error(`${word} not found`);
+    if (word) expect(["past", "brief"]).toContain(src[word]);
+    expect((await json(`/drafts/${d.id}/versions/${p}/facts`)).status).toBe(400); // bodies only
+  });
+});
+
 describe("article library", () => {
   it("lists, searches and shows articles of the active artifact (or the one named)", async () => {
     const all = await json("/articles");

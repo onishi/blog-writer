@@ -53,3 +53,5 @@ td, th { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: lef
 .sticky { position: sticky; top: 8px; align-self: start; max-height: calc(100vh - 16px); overflow: auto; }
 
 .account { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.facts { margin-top: 12px; padding: 10px 12px; background: #fffaf0; border: 1px solid var(--line); border-radius: 6px; }
+.facts ul { margin: 4px 0; }

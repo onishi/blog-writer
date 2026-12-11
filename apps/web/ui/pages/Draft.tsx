@@ -1,5 +1,5 @@
 import { createContext, useContext, useState } from "react";
-import { blockAt, splitBlocks } from "../../../../packages/writing-engine/blocks.ts";
+import { blockAt, joinBlocks, spliceBlocks, splitBlocks } from "../../../../packages/writing-engine/blocks.ts";
 import { MarkdownBlock } from "../Markdown.tsx";
 import { api, ASPECTS, type Pick, picks, seenDrafts, STAGE_LABELS } from "../api.ts";
 import { Err, useAction, useApi } from "../hooks.tsx";
@@ -619,6 +619,15 @@ function Facts({ draftId, vid, onFix }: { draftId: string; vid: string; onFix?: 
   );
 }
 
+interface Issue {
+  block: number;
+  kind: string;
+  problem: string;
+  suggestion: string;
+  locked: boolean;
+}
+const ISSUE_KIND: Record<string, string> = { contradiction: "食い違い", duplicate: "重複", gap: "つながり" };
+
 const blockRange = (start: number, end: number) => (end - start === 1 ? `第 ${start + 1} ブロック` : `第 ${start + 1}〜${end} ブロック`);
 
 /** A body: its text by blocks, the fact check, and partial revision (Phase 6). */
@@ -643,9 +652,21 @@ function BodyView(props: {
   const [instruction, setInstruction] = useState("");
   const [compare, setCompare] = useState(false);
   const [raw, setRaw] = useState(false);
+  const checkAct = useAction();
+  const [issues, setIssues] = useState<Issue[] | null>(null);
+  // direct editing of one block: saving makes a new version (an edit) from this one
+  const [editing, setEditing] = useState<{ i: number; text: string } | null>(null);
+  const editAct = useAction();
+  const saveBlock = () =>
+    editAct.run(async () => {
+      const md = joinBlocks(spliceBlocks(blocks, editing!.i, editing!.i + 1, editing!.text));
+      const r = await api(`/drafts/${props.draftId}/versions/${props.vid}/edit`, { body: { content: { markdown: md } } });
+      props.onView(r.draft);
+      setEditing(null);
+    });
   const act = useAction();
   const pick = (i: number) => {
-    if (isLocked(i)) return;
+    if (isLocked(i) || editing) return;
     if (!sel) return setSel([i, i + 1]);
     if (i >= sel[0] && i < sel[1]) return setSel(sel[1] - sel[0] === 1 ? null : [i, i + 1]);
     const next: [number, number] = [Math.min(sel[0], i), Math.max(sel[1], i + 1)];
@@ -664,6 +685,48 @@ function BodyView(props: {
             <button type="button" onClick={() => setCompare(!compare)}>
               {compare ? "比べるのをやめる" : "修正前と比べる"}
             </button>
+          )}{" "}
+          <button
+            type="button"
+            disabled={checkAct.busy}
+            onClick={() => checkAct.run(async () => setIssues((await api(`/drafts/${props.draftId}/versions/${props.vid}/consistency`, { body: {} })).issues))}
+          >
+            {checkAct.busy ? "確かめています…" : "ほかの部分との食い違いを確かめる"}
+          </button>
+        </div>
+      )}
+      <Err error={checkAct.error} />
+      {issues && (
+        <div className="issues">
+          {issues.length === 0 ? (
+            <span className="muted">ほかの部分との食い違い・重複は見つかりませんでした。</span>
+          ) : (
+            <>
+              <strong>ほかの部分への提案</strong>
+              <span className="muted">（自動では直しません。直すなら「この提案で直す」から部分修正にします）</span>
+              <ul>
+                {issues.map((x, k) => (
+                  <li key={k}>
+                    {blockRange(x.block, x.block + 1)}（{ISSUE_KIND[x.kind] ?? x.kind}）：{x.problem}
+                    <br />
+                    <span className="muted">提案：{x.suggestion}</span>{" "}
+                    {x.locked ? (
+                      <span className="muted">（ロック中）</span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSel([x.block, x.block + 1]);
+                          setInstruction(x.suggestion);
+                        }}
+                      >
+                        この提案で直す
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
         </div>
       )}
@@ -711,7 +774,46 @@ function BodyView(props: {
             >
               {isLocked(i) ? "🔒" : "🔓"}
             </button>
-            {raw ? b : <MarkdownBlock text={b} />}
+            <button
+              type="button"
+              className="pen"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSel(null);
+                setEditing({ i, text: b });
+              }}
+              title={isLocked(i) ? "この段落を直接書き換える（ロックは外れます）" : "この段落を直接書き換える"}
+            >
+              ✎
+            </button>
+            {editing?.i === i ? (
+              <div className="block-edit" onClick={(e) => e.stopPropagation()}>
+                <textarea
+                  rows={Math.max(3, editing.text.split("\n").length + 1)}
+                  value={editing.text}
+                  autoFocus
+                  onChange={(e) => setEditing({ i, text: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") setEditing(null);
+                    if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && editing.text.trim()) saveBlock();
+                  }}
+                />
+                <Err error={editAct.error} />
+                <div className="row">
+                  <button className="primary" disabled={editAct.busy || !editing.text.trim() || editing.text === b} onClick={saveBlock}>
+                    {editAct.busy ? "保存しています…" : "保存（新しい版）"}
+                  </button>
+                  <button type="button" onClick={() => setEditing(null)}>
+                    やめる
+                  </button>
+                  <span className="muted">⌘+Enter で保存、Esc でやめる。空行を入れると段落が分かれます。</span>
+                </div>
+              </div>
+            ) : raw ? (
+              b
+            ) : (
+              <MarkdownBlock text={b} />
+            )}
           </div>
         ))}
       </div>

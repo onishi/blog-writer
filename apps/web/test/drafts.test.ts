@@ -296,6 +296,24 @@ describe("partial revision", () => {
     expect((await post(`/drafts/${id}/versions/${vid}/lock`, { block: 99, locked: true })).status).toBe(400);
   });
 
+  it("checks a revision against the other blocks and only suggests", async () => {
+    const { id, vid } = await withBody();
+    const r = await post(`/drafts/${id}/versions/${vid}/revise`, { start: 4, end: 5, instruction: "二段に分ける\n\n後半" });
+    const nv = r.body.version_id;
+    const before = (await json(`/drafts/${id}`)).body.versions.find((v: any) => v.id === nv).content.markdown;
+    const c = await post(`/drafts/${id}/versions/${nv}/consistency`);
+    expect(c.status).toBe(200);
+    // the rewritten range grew to two blocks; the issue inside it is dropped
+    expect(c.body).toMatchObject({ start: 4, end: 6 });
+    expect(c.body.issues).toEqual([{ block: 0, kind: "duplicate", problem: "直した段落と同じことを書いている", suggestion: "重なる部分を削る", locked: false }]);
+    const after = (await json(`/drafts/${id}`)).body;
+    expect(after.versions.find((v: any) => v.id === nv).content.markdown).toBe(before);
+    expect(after.generations.at(-1)).toMatchObject({ kind: "consistency", prompt_version: "consistency-1" });
+    // a version that is not a revision needs a range
+    expect((await post(`/drafts/${id}/versions/${vid}/consistency`)).status).toBe(400);
+    expect((await post(`/drafts/${id}/versions/${vid}/consistency`, { start: 2, end: 3 })).body.issues[0].block).toBe(0);
+  });
+
   it("checks the range, the instruction and the kind", async () => {
     const { id, vid } = await withBody();
     for (const b of [{ start: 3, end: 3, instruction: "x" }, { start: -1, end: 1, instruction: "x" }, { start: 0, end: 99, instruction: "x" }, { start: 0, end: 1, instruction: " " }]) {

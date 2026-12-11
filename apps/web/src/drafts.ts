@@ -29,6 +29,7 @@ import {
   type Plan,
   planStagePrompt,
   type StagePrompt,
+  consistencyStagePrompt,
 } from "../../../packages/writing-engine/stages.ts";
 import type { Env } from "./env.ts";
 import { type LLMRequest, type Provider } from "./llm.ts";
@@ -788,4 +789,68 @@ export async function setTitle(env: Env, id: string, input: { title?: unknown; g
     event(env, id, "title", null, actor, JSON.stringify({ from: before.title, to: title, generation_id: from })),
   ]);
   return view(env, id);
+}
+
+// -- consistency after a partial revision (Phase 6) ---------------------------------------------
+
+const ISSUE_KINDS = new Set(["contradiction", "duplicate", "gap"]);
+
+/**
+ * Where a partial revision may now disagree with the rest of the body: for body version `vid`,
+ * blocks [start, end) changed (by default, the range its revision rewrote). Only suggestions:
+ * nothing is changed; the author applies one as a partial revision if they want it.
+ */
+export async function consistency(env: Env, llm: Provider, id: string, vid: string, input: { start?: unknown; end?: unknown }, actor: string | null) {
+  const d = await row(env, id);
+  const v = await view(env, id);
+  const ver = v.versions.find((x) => x.id === vid);
+  if (!ver) throw new RegistryError(`no version ${vid} in draft ${id}`, 404);
+  if (ver.kind !== "body") throw new RegistryError("only a body is checked", 400);
+  const blocks = splitBlocks((ver.content as { markdown: string }).markdown);
+  let start: number, end: number;
+  if (input.start !== undefined || input.end !== undefined) {
+    start = Number(input.start);
+    end = Number(input.end);
+  } else if (ver.revision) {
+    // the rewritten range in this version: the replacement may have more or fewer blocks
+    const parent = v.versions.find((x) => x.id === ver.revision!.from);
+    const before = parent ? splitBlocks((parent.content as { markdown: string }).markdown).length : blocks.length;
+    start = ver.revision.start;
+    end = ver.revision.end + blocks.length - before;
+  } else {
+    throw new RegistryError("give start and end: this version is not a partial revision", 400);
+  }
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > blocks.length) {
+    throw new RegistryError(`start and end must pick blocks: 0 <= start < end <= ${blocks.length}`, 400);
+  }
+  const engine = await registry.engineFor(env, d.artifact_id);
+  const prompt = consistencyStagePrompt(engine, JSON.parse(d.brief) as Brief, blocks, start, end, promptOptions(JSON.parse(d.options) as Options));
+  const { genId, record } = await recorder(env, llm, id, "consistency", engine.artifactId, prompt, actor);
+  const started = Date.now();
+  let res: Completion | undefined;
+  let issues: { block: number; kind: string; problem: string; suggestion: string; locked: boolean }[];
+  try {
+    res = await llm.complete({ kind: "consistency", system: prompt.system, user: prompt.user, schema: prompt.schema, hints: { blocks: blocks.length, start, end } });
+    let data: { issues?: unknown };
+    try {
+      data = JSON.parse(res.text);
+    } catch {
+      throw new ParseError("the model's check is not JSON");
+    }
+    if (!Array.isArray(data.issues)) throw new ParseError("the model's check has no issues list");
+    const locked = new Set(ver.locked_blocks);
+    issues = data.issues
+      .filter((x): x is { block: number; kind: string; problem: string; suggestion: string } => {
+        const i = x as Record<string, unknown>;
+        return Number.isInteger(i.block) && typeof i.problem === "string" && typeof i.suggestion === "string" && ISSUE_KINDS.has(i.kind as string);
+      })
+      // only the other blocks: the changed range is the author's own choice
+      .filter((x) => x.block >= 0 && x.block < blocks.length && (x.block < start || x.block >= end))
+      .map((x) => ({ block: x.block, kind: x.kind, problem: x.problem.trim(), suggestion: x.suggestion.trim(), locked: locked.has(x.block) }));
+  } catch (e) {
+    await record({ error: (e as Error).message, res, output: res?.text, ms: Date.now() - started }).run();
+    throw e;
+  }
+  await record({ res, output: res.text, ms: Date.now() - started }).run();
+  return { generation_id: genId, start, end, issues };
 }

@@ -186,6 +186,10 @@ api.post("/drafts/:id/versions/:vid/revise", async (c) => {
   const b = await body<{ start?: number; end?: number; instruction?: string }>(c);
   return c.json(await drafts.revise(c.env, provider(c.env), c.req.param("id"), c.req.param("vid"), b ?? {}, actor(c)), 201);
 });
+api.post("/drafts/:id/versions/:vid/consistency", async (c) => {
+  const b = await c.req.json<{ start?: number; end?: number }>().catch(() => ({}));
+  return c.json(await drafts.consistency(c.env, provider(c.env), c.req.param("id"), c.req.param("vid"), b ?? {}, actor(c)));
+});
 api.get("/drafts/:id/versions/:vid/facts", async (c) => c.json(await drafts.facts(c.env, c.req.param("id"), c.req.param("vid"))));
 
 api.post("/drafts/:id/:kind{plan|outline|body}/generate", async (c) => {

@@ -101,6 +101,7 @@ export interface Profile {
   era_changes: string[];
   rules: Rule[]; // global rules: body, structure, title
   clusters: Cluster[];
+  preferences: string[]; // approved in proofreading (Phase 7, preferences.jsonl)
 }
 
 /** The loaded files of an artifact: path -> records (a .json file is one record). */
@@ -375,8 +376,14 @@ export function renderProfile(prof: Profile, clusterIndex: number | null = null,
     lines.push("\n## 時期による変化（参考。今の書き方を優先）");
     lines.push(...prof.era_changes.map((t) => `- ${t}`));
   }
+  if (prof.preferences?.length) {
+    lines.push(PREFERENCES_HEAD);
+    lines.push(...prof.preferences.map((t) => `- ${t}`));
+  }
   return lines.join("\n");
 }
+
+export const PREFERENCES_HEAD = "\n## 本人の校正から分かった好み（本人が承認したもの。ほかの傾向より優先する）";
 
 // -- the engine ---------------------------------------------------------------------------
 
@@ -421,6 +428,7 @@ export class WritingEngine {
       era_changes: g.era_changes ?? [],
       rules: [...g.rules, ...data["profiles/structure.json"][0].rules, ...data["profiles/title.json"][0].rules],
       clusters: data["profiles/clusters.json"][0].clusters,
+      preferences: (data["preferences.jsonl"] ?? []).map((p: { text: string }) => p.text),
     };
     this.corpus = data["corpus/articles.jsonl"];
     this.byId = new Map(this.corpus.map((a) => [a.id, a]));

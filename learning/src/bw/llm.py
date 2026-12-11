@@ -96,6 +96,89 @@ class FakeProvider:
             stop_reason="end_turn",
         )
 
+    def _feedback_extract(self, req: LLMRequest) -> str:
+        # one inferred item per shortened pair, one item per revision instruction (global unless
+        # it says この), one fact item and one with a made-up quote (both to be filtered out)
+        m = req.metadata
+        items = []
+        for p in m.get("pairs", []):
+            if p["after"] and len(p["after"]) < len(p["before"]):
+                items.append(
+                    {
+                        "kind": "verbosity",
+                        "text": "回りくどい言い方を短くする",
+                        "scope": "global",
+                        "origin": "inferred",
+                        "reason": "短く直している",
+                        "evidence": [{"before": p["before"], "after": p["after"]}],
+                    }
+                )
+                break
+        for r in m.get("revisions", []):
+            items.append(
+                {
+                    "kind": "other",
+                    "text": r["instruction"],
+                    "scope": "article" if "この" in r["instruction"] else "global",
+                    "origin": "explicit",
+                    "reason": "本人の指示",
+                    "evidence": [
+                        {
+                            "before": r["before"],
+                            "after": r["after"],
+                            "instruction": r["instruction"],
+                        }
+                    ],
+                }
+            )
+        if m.get("title"):
+            t = m["title"]
+            items.append(
+                {
+                    "kind": "title",
+                    "text": "タイトルは短くする",
+                    "scope": "global",
+                    "origin": "inferred",
+                    "reason": "短くした",
+                    "evidence": [{"before": t["before"], "after": t["after"]}],
+                }
+            )
+        items.append(
+            {
+                "kind": "fact",
+                "text": "回数を正しく書く",
+                "scope": "global",
+                "origin": "inferred",
+                "reason": "",
+                "evidence": [{"before": "", "after": ""}],
+            }
+        )
+        items.append(
+            {
+                "kind": "vocabulary",
+                "text": "存在しない根拠",
+                "scope": "global",
+                "origin": "inferred",
+                "reason": "",
+                "evidence": [{"before": "どこにもない文", "after": "これもない"}],
+            }
+        )
+        return json.dumps({"items": items}, ensure_ascii=False)
+
+    def _feedback_merge(self, req: LLMRequest) -> str:
+        # same text means the same preference; "長く" against "短く" is a conflict
+        m = req.metadata
+        out = []
+        for n, t in enumerate(m.get("new", [])):
+            same = next((e["id"] for e in m.get("existing", []) if e["text"] == t), "")
+            clash = [
+                e["id"]
+                for e in m.get("existing", [])
+                if e["text"].replace("長く", "短く") == t and t != e["text"]
+            ]
+            out.append({"n": n, "same_as": same, "conflicts_with": clash})
+        return json.dumps({"matches": out}, ensure_ascii=False)
+
     def _eval_task(self, req: LLMRequest) -> str:
         m = req.metadata
         headings = m.get("headings") or []

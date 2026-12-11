@@ -27,7 +27,7 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
-from . import features, generate, jsonschema, profile
+from . import features, feedback, generate, jsonschema, profile
 from .corpus import learning_articles
 from .evaluation import era_of
 from .ids import now, sha256, stable_id
@@ -275,7 +275,7 @@ def build_files(conn: sqlite3.Connection) -> tuple[dict[str, bytes], dict]:
             ]
         ),
         "examples/negative.jsonl": b"",  # filled from the author's corrections (Phase 7)
-        "preferences.jsonl": b"",  # approved preferences (Phase 7)
+        "preferences.jsonl": _dump_lines(feedback.approved(conn)),  # approved preferences (Phase 7)
         "corpus/articles.jsonl": _dump_lines(
             [
                 {

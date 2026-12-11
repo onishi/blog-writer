@@ -21,7 +21,7 @@ import re
 import sqlite3
 import statistics
 
-from . import cluster, features, llm, style
+from . import cluster, features, feedback, llm, style
 from .corpus import learning_articles
 from .ids import now, ulid
 
@@ -649,6 +649,8 @@ def load(conn: sqlite3.Connection, profile_id: str | None = None) -> dict:
         "params": json.loads(row["params"]),
         **json.loads(row["body"]),
         "rules": rules,
+        # approved preferences from proofreading (Phase 7); exported as preferences.jsonl
+        "preferences": [p["text"] for p in feedback.approved(conn)],
     }
 
 
@@ -731,4 +733,10 @@ def render(prof: dict, cluster_index: int | None = None, exclude_article: str | 
     if prof.get("era_changes"):
         lines.append("\n## 時期による変化（参考。今の書き方を優先）")
         lines += [f"- {t}" for t in prof["era_changes"]]
+    if prof.get("preferences"):
+        lines.append(PREFERENCES_HEAD)
+        lines += [f"- {t}" for t in prof["preferences"]]
     return "\n".join(lines)
+
+
+PREFERENCES_HEAD = "\n## 本人の校正から分かった好み（本人が承認したもの。ほかの傾向より優先する）"

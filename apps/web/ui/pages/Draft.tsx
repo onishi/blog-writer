@@ -68,6 +68,8 @@ interface View {
   generations: Generation[];
   approved: { plan: string | null; outline: string | null; body: string | null };
   completed: { body: string; at: string } | null;
+  title: string | null;
+  title_set: boolean;
   updated_at: string;
 }
 
@@ -772,6 +774,7 @@ function Finish({ view, onView }: { view: View; onView: (v: View) => void }) {
   return (
     <section className={`card finish ${done ? "approved" : ""}`}>
       <h2>完成</h2>
+      <TitleEditor view={view} onView={onView} />
       <p className="muted">
         {done
           ? `${new Date(view.completed!.at!).toLocaleString()} に完成にしました。この版が記事の完成形として、学習のフィードバックに使われます。`
@@ -795,7 +798,7 @@ function Finish({ view, onView }: { view: View; onView: (v: View) => void }) {
         >
           {copied ? "コピーしました" : "Markdown をコピー"}
         </button>
-        <button onClick={() => save(`${view.brief.theme.slice(0, 40) || "article"}.md`, markdown, "text/markdown")}>Markdown をダウンロード</button>
+        <button onClick={() => save(`${(view.title ?? view.brief.theme).slice(0, 40) || "article"}.md`, markdown, "text/markdown")}>Markdown をダウンロード</button>
         <button
           onClick={() =>
             act.run(async () => save(`${view.id}-feedback.json`, JSON.stringify(await api(`/drafts/${view.id}/feedback`), null, 2), "application/json"))
@@ -805,5 +808,72 @@ function Finish({ view, onView }: { view: View; onView: (v: View) => void }) {
         </button>
       </div>
     </section>
+  );
+}
+
+/** The article's title: kept apart from the plan, picked from suggestions or written. */
+function TitleEditor({ view, onView }: { view: View; onView: (v: View) => void }) {
+  const act = useAction();
+  const [editing, setEditing] = useState<string | null>(null);
+  const [instruction, setInstruction] = useState("");
+  const [cands, setCands] = useState<{ generation_id: string; titles: string[] } | null>(null);
+  const set = (title: string | null, generation_id?: string) =>
+    act.run(async () => {
+      onView(await api(`/drafts/${view.id}/title`, { method: "PUT", body: { title, generation_id } }));
+      setEditing(null);
+      setCands(null);
+    });
+  return (
+    <div className="title-editor">
+      <div className="row">
+        <strong>タイトル</strong>
+        {editing === null ? (
+          <>
+            <span className="title-now">{view.title ?? "（なし）"}</span>
+            <span className="muted">{view.title_set ? "（校正で決めたもの）" : "（企画のもの）"}</span>
+            <button type="button" onClick={() => setEditing(view.title ?? "")}>
+              書き直す
+            </button>
+            {view.title_set && (
+              <button type="button" disabled={act.busy} onClick={() => set(null)}>
+                企画のタイトルに戻す
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <input className="grow" value={editing} onChange={(e) => setEditing(e.target.value)} />
+            <button className="primary" disabled={act.busy || !editing.trim()} onClick={() => set(editing)}>
+              保存
+            </button>
+            <button type="button" onClick={() => setEditing(null)}>
+              やめる
+            </button>
+          </>
+        )}
+      </div>
+      <div className="row">
+        <input className="grow" value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="タイトル案への要望（任意）：短く、問いかけにする、など" />
+        <button
+          disabled={act.busy}
+          onClick={() => act.run(async () => setCands(await api(`/drafts/${view.id}/title/suggest`, { body: { instruction } })))}
+        >
+          {act.busy ? "考えています…" : "タイトル案を出す"}
+        </button>
+      </div>
+      {cands && (
+        <ul className="title-cands">
+          {cands.titles.map((t) => (
+            <li key={t}>
+              {t}{" "}
+              <button type="button" disabled={act.busy} onClick={() => set(t, cands.generation_id)}>
+                これにする
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Err error={act.error} />
+    </div>
   );
 }

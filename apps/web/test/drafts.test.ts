@@ -329,6 +329,31 @@ describe("complete, feedback and stale writes", () => {
     expect(f.generations.some((g: any) => g.kind === "revise" && g.output)).toBe(true);
   });
 
+  it("suggests titles for the approved body and keeps the chosen one apart from the plan", async () => {
+    const d = (await post("/drafts", brief)).body;
+    expect((await post(`/drafts/${d.id}/title/suggest`)).status).toBe(409);
+    const [p] = (await post(`/drafts/${d.id}/plan/generate`)).body.version_ids;
+    await post(`/drafts/${d.id}/versions/${p}/approve`);
+    const planTitle = (await json(`/drafts/${d.id}`)).body.title;
+    expect(planTitle).toContain(brief.theme);
+    const [o] = (await post(`/drafts/${d.id}/outline/generate`)).body.version_ids;
+    await post(`/drafts/${d.id}/versions/${o}/approve`);
+    const [b] = (await post(`/drafts/${d.id}/body/generate`)).body.version_ids;
+    await post(`/drafts/${d.id}/versions/${b}/approve`);
+    const s = await post(`/drafts/${d.id}/title/suggest`, { instruction: "短く" });
+    expect(s.status).toBe(200);
+    expect(s.body.titles.length).toBe(3);
+    expect(s.body.titles[0]).toContain("短く");
+    const put = (data: unknown) => json(`/drafts/${d.id}/title`, { method: "PUT", body: JSON.stringify(data) });
+    const t = await put({ title: s.body.titles[1], generation_id: s.body.generation_id });
+    expect(t.body).toMatchObject({ title: s.body.titles[1], title_set: true, stage: "proofread" }); // the body is not stale
+    expect((await put({ title: " " })).status).toBe(400);
+    expect((await put({ title: null })).body).toMatchObject({ title: planTitle, title_set: false });
+    const f = (await json(`/drafts/${d.id}/feedback`)).body;
+    expect(f.events.filter((e: any) => e.action === "title").map((e: any) => e.note.to)).toEqual([s.body.titles[1], null]);
+    expect(f.generations.some((g: any) => g.kind === "title")).toBe(true);
+  });
+
   it("refuses a write made from a view older than the draft", async () => {
     const d = (await post("/drafts", brief)).body;
     const seen = d.updated_at;

@@ -305,6 +305,21 @@ bw remote list
 - Cloudflare 上の執筆サービス（`https://blog-writer.wagaya.org`）には、Wagaya ID でログインします。CLI はサービスのトークンを `BW_SERVICE_TOKEN` から読み、`BW_SERVICE_URL` に送ります。詳しくは [docs/adr/0014-wagaya-id-login.md](docs/adr/0014-wagaya-id-login.md) にあります。
 - 手元の模擬環境のデータは `apps/web/.wrangler/` に残ります。Git には入りません。
 
+### 校正から好みを学ぶ（Phase 7）
+
+執筆サービスで記事を「完成」にすると、その校正（AI の最初の本文と完成した本文、部分修正の指示、タイトルの変更）が学習用に記録されます。手元から取りに行きます（サービスから手元へは接続しません）。
+
+```sh
+export BW_SERVICE_URL=https://blog-writer.wagaya.org BW_SERVICE_TOKEN=…   # トークンはファイルなどから読む
+bw pull-feedback                          # 取り込む。何度実行しても重複しない
+bw learn-feedback --provider gemini       # 好みの候補を読み取る
+bw preferences                            # 候補の一覧（根拠の記事数、本人の指示か推定か、競合）
+bw preference show pref_…                 # 根拠（直す前と後、指示）
+bw preference approve pref_… [--text …]   # 承認（文面を直してもよい）。reject / disable / enable / edit も
+```
+
+承認した好みは、次に書き出す成果物に入ります。悪化しないかを確かめてから使います（手順は [docs/adr/0017-feedback-sync-and-preferences.md](docs/adr/0017-feedback-sync-and-preferences.md)）。記事を削除したり「学習に使う」を外したりすると、次の `pull-feedback` と `learn-feedback` で、その記事からの根拠が消えます。
+
 ### 企画 → 構成 → 本文を段階ごとに書く
 
 下書きは、段階ごとに本人が承認してから次へ進みます。ブラウザで http://localhost:8787 を開くと、次の画面が使えます。
@@ -367,6 +382,10 @@ API を直接呼ぶ場合は次のとおりです。
 | `bw verify PATH` | 書き出した成果物を検証する |
 | `bw deploy [PATH]` | 成果物を執筆サービスに送り、検証して staged にする（`--url` か `BW_SERVICE_URL`） |
 | `bw remote list` / `activate ID` / `rollback` | 執筆サービス上の成果物の一覧、有効化、一つ前への切り戻し |
+| `bw pull-feedback` | 執筆サービスで「完成」にした記事の校正を取り込む（再実行しても重複しない） |
+| `bw learn-feedback` | 取り込んだ校正から、好みの候補を読み取る（今回限りの指示・事実の訂正・根拠のないものは除く） |
+| `bw preferences` / `bw preference show\|approve\|reject\|disable\|enable\|edit ID` | 好みの候補の一覧と、本人の判断。承認したものだけが次の `bw export` に入る |
+| `bw compare-runs staged staged_pref` | 好みを入れた成果物で書いた文と今の文を、同じ評価タスクで比べる |
 | `bw prompt-cases --out FILE` | 評価タスクで Python が組み立てるプロンプトを書き出す（生成ロジックの突き合わせ用） |
 | `bw status` | 記事数、分割、評価データ、LLM の使用量、最近のジョブ |
 

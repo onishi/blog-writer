@@ -20,6 +20,7 @@ from . import (
     deploy,
     evaluation,
     experiment,
+    feedback,
     generate,
     importer,
     judge,
@@ -474,6 +475,93 @@ def cmd_remote(args, conn) -> int:
     return 0
 
 
+def cmd_pull_feedback(args, conn) -> int:
+    r = feedback.pull(conn, deploy.Service(args.url))
+    st = feedback.drafts_status(conn)
+    ack = (
+        "acknowledged"
+        if r["ack"] and "error" not in r["ack"]
+        else f"not acknowledged ({r['ack'].get('error')})"
+    )
+    print(f"pulled {r['added']} new event(s) up to {r['cursor']}; {ack}")
+    print(
+        f"drafts: {st['usable']} usable for learning, {st['excluded']} excluded, {st['deleted']}"
+        f" deleted"
+    )
+    return 0
+
+
+def cmd_learn_feedback(args, conn) -> int:
+    r = feedback.learn(conn, _provider(args))
+    print(
+        f"{r['drafts']} draft(s) usable; {r['created']} new candidate(s), {r['evidence']} new"
+        f" evidence pair(s); "
+        f"forgot {r['forgotten']} changed or removed draft(s); dropped {r['dropped']}, disabled"
+        f" {r['disabled']} without evidence"
+    )
+    pending = feedback.listing(conn, "pending")
+    if pending:
+        print(f"{len(pending)} pending: see `bw preferences`, then `bw preference approve ID`")
+    return 0
+
+
+def _pref_line(p: dict) -> str:
+    kind = feedback.KIND_LABELS.get(p["kind"], p["kind"])
+    origin = f"指示 {p['explicit'] or 0}" if p.get("explicit") else "推定"
+    clash = f"  conflicts: {', '.join(p['conflicts'])}" if p["conflicts"] else ""
+    return (
+        f"{p['status']:8}  {p['id']}  [{kind}] {p['text']}  ({p['drafts']} 記事, {origin}){clash}"
+    )
+
+
+def cmd_preferences(args, conn) -> int:
+    rows = feedback.listing(conn, None if args.all else args.status)
+    if not rows:
+        print(
+            "no preferences"
+            + ("" if args.all else f" with status {args.status} (--all for every one)")
+        )
+    for p in rows:
+        print(_pref_line(p))
+    return 0
+
+
+def cmd_preference(args, conn) -> int:
+    if args.action == "show":
+        p = feedback.get(conn, args.id)
+        print(
+            f"{p['id']}  {p['status']}  [{feedback.KIND_LABELS.get(p['kind'], p['kind'])}]"
+            f" {p['text']}"
+        )
+        if p["note"]:
+            print(f"note: {p['note']}")
+        if p["conflicts"]:
+            print(f"conflicts with: {', '.join(p['conflicts'])}")
+        print(f"evidence ({len(p['evidence'])}):")
+        for e in p["evidence"]:
+            print(f"- {e['draft_id']} ({'本人の指示' if e['origin'] == 'explicit' else '推定'})")
+            if e["instruction"]:
+                print(f"    指示: {e['instruction']}")
+            print(f"    前: {e['before_text']}")
+            print(f"    後: {e['after_text']}")
+        print("history:")
+        for h in p["history"]:
+            print(
+                f"- {h['created_at']} {h['action']} {h['after_text'] or ''} {
+                    h['note'] or ''
+                }".rstrip()
+            )
+        return 0
+    p = feedback.decide(conn, args.id, args.action, args.text, args.replace)
+    print(f"{p['id']}: {p['status']}  {p['text']}")
+    if args.action in ("approve", "enable", "disable", "edit"):
+        print(
+            "to use it in writing: bw export, check it (see ADR 0017), then bw deploy and bw remote"
+            " activate"
+        )
+    return 0
+
+
 def cmd_prompt_cases(args, conn) -> int:
     ds = args.dataset or experiment.default_datasets(conn)
     cases = generate.prompt_cases(conn, ds)
@@ -487,6 +575,22 @@ def cmd_import_runs(args, conn) -> int:
     lines = [json.loads(x) for x in text.splitlines() if x.strip()]
     _print(evaluation.import_runs(conn, lines))
     return 0
+
+
+def cmd_compare_runs(args, conn) -> int:
+    r = evaluation.compare_conditions(conn, args.a, args.b, args.dataset, args.margin)
+    if args.json:
+        _print(r)
+        return 0
+    print(f"evaluation {r['evaluation_id']}  dataset={r['dataset_id']}  tasks={r['tasks']}")
+    for c in (args.a, args.b):
+        print(f"  {c:<12} distance {r[c]['overall']:.3f}  leaks {r[c]['leaks']:.2f}")
+    se = "" if r["diff_se"] is None else f" ± {r['diff_se']:.3f}"
+    print(
+        f"  {args.b} - {args.a}: {r['diff']:+.3f}{se}; {args.b} closer on {r['b_closer_share']:.0%}"
+    )
+    print("not worse: deploy it" if r["not_worse"] else "worse: do not deploy it")
+    return 0 if r["not_worse"] else 1
 
 
 def cmd_search(args, conn) -> int:
@@ -788,6 +892,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(func=cmd_evaluate)
 
+    sp = sub.add_parser(
+        "compare-runs", help="paired comparison of two conditions (e.g. staged vs staged_pref)"
+    )
+    sp.add_argument("a", help="the current one, e.g. staged")
+    sp.add_argument("b", help="the candidate, e.g. staged_pref")
+    sp.add_argument("--dataset")
+    sp.add_argument("--margin", type=float, default=0.01)
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(func=cmd_compare_runs)
+
     sp = sub.add_parser("extract", help="style features of learning articles")
     llm_opts(sp)
     sp.add_argument("--llm", action="store_true", help="also read traits with the LLM")
@@ -897,6 +1011,36 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--note")
     sp.add_argument("--url", help="service URL (default: BW_SERVICE_URL)")
     sp.set_defaults(func=cmd_remote)
+
+    sp = sub.add_parser(
+        "pull-feedback", help="pull feedback of completed drafts from the writing service"
+    )
+    sp.add_argument("--url", help="service URL (default: BW_SERVICE_URL)")
+    sp.set_defaults(func=cmd_pull_feedback)
+
+    sp = sub.add_parser(
+        "learn-feedback", help="read preference candidates from the pulled feedback"
+    )
+    llm_opts(sp)
+    sp.set_defaults(func=cmd_learn_feedback)
+
+    sp = sub.add_parser("preferences", help="preference candidates learned from proofreading")
+    sp.add_argument(
+        "--status", default="pending", choices=["pending", "approved", "rejected", "disabled"]
+    )
+    sp.add_argument("--all", action="store_true")
+    sp.set_defaults(func=cmd_preferences)
+
+    sp = sub.add_parser(
+        "preference", help="show, approve, reject, disable, enable or edit a preference"
+    )
+    sp.add_argument("action", choices=["show", "approve", "reject", "disable", "enable", "edit"])
+    sp.add_argument("id")
+    sp.add_argument("--text", help="the preference as you want it (approve, edit)")
+    sp.add_argument(
+        "--replace", action="store_true", help="approve: disable approved ones it conflicts with"
+    )
+    sp.set_defaults(func=cmd_preference)
 
     sp = sub.add_parser(
         "prompt-cases", help="write the prompts Python builds, to check packages/writing-engine"

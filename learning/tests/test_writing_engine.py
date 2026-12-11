@@ -32,6 +32,13 @@ def cases(loaded, tmp_path):
     profile.build(loaded, provider, min_chars=100)
     evaluation.make_eval_tasks(loaded, provider)
     evaluation.make_eval_tasks(loaded, provider, source="train-loo", min_chars=100)
+    # an approved preference from proofreading (Phase 7) reaches both prompts
+    loaded.execute(
+        "INSERT INTO preferences (id, kind, text, status, created_at, updated_at)"
+        " VALUES ('pref_1', 'verbosity', '回りくどい言い方を短くする', 'approved', '2026-12-11',"
+        " '2026-12-11')"
+    )
+    loaded.commit()
     out = artifact.export(loaded, tmp_path / "models")
     ds = [r[0] for r in loaded.execute("SELECT id FROM eval_datasets ORDER BY created_at")]
     found = generate.prompt_cases(loaded, ds)
@@ -46,6 +53,8 @@ def test_prompt_cases_cover_every_condition(cases):
     assert {c["kind"] for c in found} == {"eval", "write"}
     assert any(c.get("pinned") for c in found)
     assert all(c["references"] for c in found), "fixture articles too short to be referenced"
+    with_profile = [c for c in found if c["condition"] != "rag_only"]
+    assert with_profile and all("回りくどい言い方を短くする" in c["user"] for c in with_profile)
 
 
 def test_prompt_cases_refuse_the_test_split(loaded):

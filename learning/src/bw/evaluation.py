@@ -316,7 +316,7 @@ def _tasks(
     return conn.execute(sql + " ORDER BY id", (dataset_id,)).fetchall()
 
 
-IMPORTED_CONDITIONS = ("staged",)
+IMPORTED_CONDITIONS = ("staged", "staged_pref")  # staged_pref: with approved preferences
 
 
 def import_runs(conn: sqlite3.Connection, lines: list[dict]) -> dict:
@@ -596,4 +596,46 @@ def evaluate(
         "tasks": len(per_task),
         "summary": summary,
         "by_era": by_era,
+    }
+
+
+def compare_conditions(
+    conn: sqlite3.Connection, a: str, b: str, dataset_id: str | None = None, margin: float = 0.01
+) -> dict:
+    """Paired comparison of two conditions on the tasks both have, from the newest evaluation
+    of the dataset (run `evaluate` first). `b` is not worse when its mean distance to the
+    originals is at most `margin` above `a`'s and it leaks no more terms on average."""
+    dataset_id = dataset_id or latest_dataset(conn)
+    row = conn.execute(
+        "SELECT id, results FROM evaluation_runs WHERE dataset_id = ?"
+        " ORDER BY created_at DESC, id DESC",
+        (dataset_id,),
+    ).fetchone()
+    if row is None:
+        raise ValueError(f"no evaluation of {dataset_id}; run `bw evaluate --dataset {dataset_id}`")
+    pairs = [
+        (e["conditions"][a], e["conditions"][b])
+        for e in json.loads(row["results"])
+        if a in e["conditions"] and b in e["conditions"]
+    ]
+    if not pairs:
+        raise ValueError(f"no task has both {a} and {b} in evaluation {row['id']}")
+    da = statistics.fmean(x["overall"] for x, _ in pairs)
+    db_ = statistics.fmean(y["overall"] for _, y in pairs)
+    diffs = [y["overall"] - x["overall"] for x, y in pairs]
+    la = [len(x.get("leaked_terms", [])) for x, _ in pairs]
+    lb = [len(y.get("leaked_terms", [])) for _, y in pairs]
+    se = statistics.stdev(diffs) / len(diffs) ** 0.5 if len(diffs) > 1 else None
+    not_worse = db_ - da <= margin and statistics.fmean(lb) <= statistics.fmean(la)
+    return {
+        "evaluation_id": row["id"],
+        "dataset_id": dataset_id,
+        "tasks": len(pairs),
+        a: {"overall": da, "leaks": statistics.fmean(la)},
+        b: {"overall": db_, "leaks": statistics.fmean(lb)},
+        "diff": db_ - da,
+        "diff_se": se,
+        "b_closer_share": sum(1 for d in diffs if d < 0) / len(diffs),
+        "not_worse": not_worse,
+        "margin": margin,
     }

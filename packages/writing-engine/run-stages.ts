@@ -2,7 +2,7 @@
 // Write eval tasks in stages (plan -> outline -> body) with Gemini, to compare with the one-shot
 // prompt on the same tasks (ROADMAP Phase 5-D, ADR 0012):
 //
-//   node run-stages.ts <artifact-dir> <cases.json> <out.jsonl> [--max-tasks N] [--model M]
+//   node run-stages.ts <artifact-dir> <cases.json> <out.jsonl> [--max-tasks N] [--model M] [--condition staged|staged_pref]
 //
 // cases.json comes from `bw prompt-cases --out`; its "eval" cases of profile_rag are the tasks.
 // Each task is written as the writing service would with an author who approves the first plan
@@ -28,6 +28,9 @@ const flag = (name: string) => {
 };
 const maxTasks = Number(flag("--max-tasks") ?? Infinity);
 const model = flag("--model") ?? "gemini-3.8-flash";
+// staged_pref: an artifact with approved preferences, compared with "staged" (ADR 0017)
+const condition = flag("--condition") ?? "staged";
+if (!["staged", "staged_pref"].includes(condition)) throw new Error("--condition must be staged or staged_pref");
 const [dir, casesPath, outPath] = args;
 if (!dir || !casesPath || !outPath) {
   console.error("usage: node run-stages.ts <artifact-dir> <cases.json> <out.jsonl> [--max-tasks N] [--model M]");
@@ -109,7 +112,7 @@ for (const c of cases) {
     const line = {
       task_id: c.task_id,
       article_id: c.article_id,
-      condition: "staged",
+      condition,
       model,
       artifact_id: engine.artifactId,
       profile_id: engine.profile.id,

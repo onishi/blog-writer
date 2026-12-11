@@ -384,6 +384,68 @@ describe("complete, feedback and stale writes", () => {
   });
 });
 
+describe("feedback sync and metrics (Phase 7)", () => {
+  async function finished(md = "一段目。\n\n二段目。\n") {
+    const d = (await post("/drafts", brief)).body;
+    for (const k of ["plan", "outline"]) {
+      const [v] = (await post(`/drafts/${d.id}/${k}/generate`)).body.version_ids;
+      await post(`/drafts/${d.id}/versions/${v}/approve`);
+    }
+    const [b] = (await post(`/drafts/${d.id}/body/generate`)).body.version_ids;
+    const e = await post(`/drafts/${d.id}/versions/${b}/edit`, { content: { markdown: md } });
+    await post(`/drafts/${d.id}/versions/${e.body.version_id}/approve`);
+    await post(`/drafts/${d.id}/complete`);
+    return d.id as string;
+  }
+  const pull = (after: number) => json(`/sync/feedback?after=${after}`);
+
+  it("hands out the log after a cursor, the same on a retry, and counts what is not acknowledged", async () => {
+    const start = (await json("/sync/status")).body.cursor;
+    const base = (await pull(0)).body.events.at(-1)?.seq ?? 0;
+    const id = await finished();
+    const a = await pull(base);
+    expect(a.body.events.map((e: any) => e.type)).toEqual(["complete"]);
+    const ev = a.body.events[0];
+    expect(ev).toMatchObject({ draft_id: id, payload: { format: "feedback-1", stage: "done", metrics: { plan_first: true, outline_first: true, title_kept: true, steps: 1 } } });
+    expect(ev.payload.metrics.edit_distance).toBeGreaterThan(0);
+    expect((await pull(base)).body.events.map((e: any) => e.id)).toEqual([ev.id]); // a retry gets the same rows
+    expect((await json("/sync/status")).body.pending).toBeGreaterThan(0);
+    const acked = await post("/sync/ack", { cursor: a.body.cursor });
+    expect(acked.body).toMatchObject({ cursor: a.body.cursor, pending: 0 });
+    expect((await post("/sync/ack", { cursor: start })).body.cursor).toBe(a.body.cursor); // never goes back
+    expect((await post("/sync/ack", { cursor: a.body.cursor + 100 })).status).toBe(400);
+
+    // exclusion, un-completion and deletion are logged too; deletion drops the stored text
+    await json(`/drafts/${id}/learning`, { method: "PUT", body: JSON.stringify({ include: false }) });
+    await post(`/drafts/${id}/uncomplete`);
+    await call(`/drafts/${id}`, { method: "DELETE" });
+    const b = await pull(a.body.cursor);
+    expect(b.body.events.map((e: any) => e.type)).toEqual(["exclude", "uncomplete", "delete"]);
+    expect((await pull(base)).body.events[0].payload).toBeNull();
+    expect((await json("/sync/status")).body.pending).toBe(3);
+  });
+
+  it("pages the log", async () => {
+    const base = (await pull(0)).body.events.at(-1)?.seq ?? 0;
+    await finished();
+    await finished();
+    const p1 = await json(`/sync/feedback?after=${base}&limit=1`);
+    expect(p1.body).toMatchObject({ more: true });
+    const p2 = await json(`/sync/feedback?after=${p1.body.cursor}&limit=1`);
+    expect(p2.body.more).toBe(false);
+    expect(p2.body.events[0].seq).toBeGreaterThan(p1.body.events[0].seq);
+  });
+
+  it("reports the proofreading burden of completed drafts", async () => {
+    const id = await finished("同じ。\n");
+    const m = (await json("/metrics")).body;
+    const row = m.drafts.find((d: any) => d.id === id);
+    expect(row).toMatchObject({ theme: brief.theme, learning_excluded: false, metrics: { revisions: 0, revisions_kept: 0 } });
+    expect(m.sync).toHaveProperty("pending");
+    expect(m).toHaveProperty("active_artifact");
+  });
+});
+
 describe("fact check", () => {
   it("says where each fact in a body is backed: the brief, a past article, or nothing", async () => {
     const d = (await post("/drafts", brief)).body;

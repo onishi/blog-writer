@@ -25,3 +25,13 @@ describe("blocks", () => {
     expect(blockKey("桜の段落。")).not.toBe(blockKey("梅の段落。"));
   });
 });
+
+import { editDistance } from "../src/metrics.ts";
+describe("edit distance", () => {
+  it("is 0 for the same text and grows with changes, by the longer length", () => {
+    expect(editDistance("あいう", "あいう")).toBe(0);
+    expect(editDistance("あいう", "あいえ")).toBeCloseTo(1 / 3);
+    expect(editDistance("", "abc")).toBe(1);
+    expect(editDistance("", "")).toBe(0);
+  });
+});

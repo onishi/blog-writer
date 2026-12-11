@@ -14,6 +14,8 @@
 
 import { type Brief, makeBrief, type PromptOptions } from "../../../packages/writing-engine/engine.ts";
 import { blockKey, joinBlocks, spliceBlocks, splitBlocks } from "../../../packages/writing-engine/blocks.ts";
+import { draftMetrics } from "./metrics.ts";
+import * as sync from "./sync.ts";
 import { checkFacts, FACTS_VERSION } from "../../../packages/writing-engine/facts.ts";
 import {
   bodyStagePrompt,
@@ -73,6 +75,7 @@ interface DraftRow {
   title: string | null;
   completed_body_id: string | null;
   completed_at: string | null;
+  learning_excluded: number;
 }
 
 interface VersionRow {
@@ -253,6 +256,7 @@ export async function view(env: Env, id: string) {
     // the article's title: set in proofreading, else the approved plan's
     title: d.title ?? (d.approved_plan_id ? ((byId.get(d.approved_plan_id) && (JSON.parse(byId.get(d.approved_plan_id)!.content) as { title: string }).title) ?? null) : null),
     title_set: d.title != null,
+    learning_excluded: !!d.learning_excluded,
     versions: shown,
     generations: gens.results.map((g) => ({ ...g, refs: JSON.parse(g.refs as string) })),
     created_by: d.created_by,
@@ -618,6 +622,11 @@ export async function reject(env: Env, id: string, vid: string, actor: string | 
 export async function remove(env: Env, id: string) {
   await row(env, id);
   await env.DB.batch([
+    // learning forgets it: earlier snapshots lose their text, and a delete row tells the local side
+    env.DB.prepare("UPDATE feedback_log SET payload = NULL WHERE draft_id = ?").bind(id),
+    env.DB.prepare(
+      "INSERT INTO feedback_log (id, draft_id, type, created_at) SELECT ?, ?, 'delete', ? WHERE EXISTS (SELECT 1 FROM feedback_log WHERE draft_id = ?)",
+    ).bind(ulid("fe"), id, now(), id),
     env.DB.prepare("DELETE FROM draft_events WHERE draft_id = ?").bind(id),
     env.DB.prepare("DELETE FROM draft_locks WHERE draft_id = ?").bind(id),
     env.DB.prepare("DELETE FROM generations WHERE draft_id = ?").bind(id),
@@ -675,6 +684,36 @@ export async function complete(env: Env, id: string, actor: string | null) {
     env.DB.prepare("UPDATE drafts SET completed_body_id = ?, completed_at = ?, updated_at = ? WHERE id = ?").bind(body, at, at, id),
     event(env, id, "complete", body, actor),
   ]);
+  const snapshot = await feedback(env, id);
+  await env.DB.prepare("INSERT INTO feedback_log (id, draft_id, type, payload, created_at) VALUES (?, ?, 'complete', ?, ?)")
+    .bind(ulid("fe"), id, JSON.stringify(snapshot), now())
+    .run();
+  return view(env, id);
+}
+
+/** Take the completion back: learning stops using this draft until it is completed again. */
+export async function uncomplete(env: Env, id: string, actor: string | null) {
+  const d = await row(env, id);
+  if (!d.completed_body_id) throw new RegistryError("this draft is not completed", 409);
+  const at = now();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE drafts SET completed_body_id = NULL, completed_at = NULL, updated_at = ? WHERE id = ?").bind(at, id),
+    event(env, id, "uncomplete", d.completed_body_id, actor),
+    env.DB.prepare("INSERT INTO feedback_log (id, draft_id, type, created_at) VALUES (?, ?, 'uncomplete', ?)").bind(ulid("fe"), id, at),
+  ]);
+  return view(env, id);
+}
+
+/** Keep a draft out of learning (or let it back in). */
+export async function setLearning(env: Env, id: string, input: { include?: unknown }, actor: string | null) {
+  await row(env, id);
+  if (typeof input.include !== "boolean") throw new RegistryError("include must be true or false", 400);
+  const at = now();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE drafts SET learning_excluded = ?, updated_at = ? WHERE id = ?").bind(input.include ? 0 : 1, at, id),
+    event(env, id, input.include ? "include" : "exclude", null, actor),
+    env.DB.prepare("INSERT INTO feedback_log (id, draft_id, type, created_at) VALUES (?, ?, ?, ?)").bind(ulid("fe"), id, input.include ? "include" : "exclude", at),
+  ]);
   return view(env, id);
 }
 
@@ -704,6 +743,8 @@ export async function feedback(env: Env, id: string) {
     stage: v.stage,
     title: v.title,
     final_markdown: finished ? (finished.content as { markdown: string }).markdown : null,
+    learning_excluded: v.learning_excluded,
+    metrics: draftMetrics(v as unknown as Parameters<typeof draftMetrics>[0]),
     versions: v.versions.map(({ approved, stale, ...x }) => ({ ...x, approved, stale })),
     events: events.results.map((e) => ({ ...e, note: parseNote(e.note as string | null) })),
     generations: gens.results,
@@ -853,4 +894,24 @@ export async function consistency(env: Env, llm: Provider, id: string, vid: stri
   }
   await record({ res, output: res.text, ms: Date.now() - started }).run();
   return { generation_id: genId, start, end, issues };
+}
+
+/** Proofreading burden per completed draft, the sync state and the active artifact (Phase 7-D). */
+export async function metrics(env: Env) {
+  const done = await env.DB.prepare("SELECT id FROM drafts WHERE completed_body_id IS NOT NULL ORDER BY completed_at").all<{ id: string }>();
+  const drafts = [];
+  for (const { id } of done.results) {
+    const v = await view(env, id);
+    drafts.push({
+      id,
+      theme: v.brief.theme,
+      title: v.title,
+      artifact_id: v.artifact_id,
+      completed_at: v.completed!.at,
+      learning_excluded: v.learning_excluded,
+      metrics: draftMetrics(v as unknown as Parameters<typeof draftMetrics>[0]),
+    });
+  }
+  const a = await registry.active(env);
+  return { drafts, sync: await sync.status(env), active_artifact: a?.id ?? null };
 }

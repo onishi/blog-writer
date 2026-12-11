@@ -70,6 +70,7 @@ interface View {
   completed: { body: string; at: string } | null;
   title: string | null;
   title_set: boolean;
+  learning_excluded: boolean;
   updated_at: string;
 }
 
@@ -901,6 +902,20 @@ function Finish({ view, onView }: { view: View; onView: (v: View) => void }) {
           {copied ? "コピーしました" : "Markdown をコピー"}
         </button>
         <button onClick={() => save(`${(view.title ?? view.brief.theme).slice(0, 40) || "article"}.md`, markdown, "text/markdown")}>Markdown をダウンロード</button>
+        {done && (
+          <button disabled={act.busy} onClick={() => act.run(async () => onView(await api(`/drafts/${view.id}/uncomplete`, { body: {} })))}>
+            完成を取り消す
+          </button>
+        )}
+        <label className="muted">
+          <input
+            type="checkbox"
+            checked={!view.learning_excluded}
+            disabled={act.busy}
+            onChange={(e) => act.run(async () => onView(await api(`/drafts/${view.id}/learning`, { method: "PUT", body: { include: e.target.checked } })))}
+          />{" "}
+          学習に使う
+        </label>
         <button
           onClick={() =>
             act.run(async () => save(`${view.id}-feedback.json`, JSON.stringify(await api(`/drafts/${view.id}/feedback`), null, 2), "application/json"))

@@ -13,6 +13,7 @@ from bw import artifact, cluster, deploy, llm, profile, style
 class Stub(BaseHTTPRequestHandler):
     calls: list = []
     fail_register = False
+    known = False  # GET /artifacts/:id finds it (registered before)
 
     def _reply(self, code, body):
         data = json.dumps(body).encode()
@@ -37,13 +38,19 @@ class Stub(BaseHTTPRequestHandler):
             return self._reply(200, {"id": aid, "status": "staged", "profile_id": "prof_x"})
         return self._reply(200, {"id": "wm_a", "status": "active", "profile_id": "prof_x"})
 
+    def do_GET(self):
+        if Stub.known:
+            aid = self.path.split("/")[3]
+            return self._reply(200, {"id": aid, "status": "retired", "profile_id": "prof_x"})
+        return self._reply(404, {"error": "not found"})
+
     def log_message(self, *a):
         pass
 
 
 @pytest.fixture
 def server():
-    Stub.calls, Stub.fail_register = [], False
+    Stub.calls, Stub.fail_register, Stub.known = [], False, False
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Stub)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{srv.server_address[1]}"
@@ -70,6 +77,19 @@ def test_deploy_uploads_every_file_then_registers(server, exported, monkeypatch)
     )
     assert Stub.calls[-1][1] == f"/api/artifacts/{exported.name}/register"
     assert all(c[3]["Authorization"] == "Bearer token-1" for c in Stub.calls)
+
+
+def test_deploy_skips_an_artifact_registered_before(server, exported):
+    # disabling a preference again exports the same content, so the same id
+    Stub.known = True
+    rec = deploy.deploy(exported, deploy.Service(server))
+    assert rec == {
+        "id": exported.name,
+        "status": "retired",
+        "profile_id": "prof_x",
+        "already": True,
+    }
+    assert Stub.calls == []  # nothing uploaded or registered
 
 
 def test_deploy_refuses_an_artifact_that_does_not_verify_here(server, exported):

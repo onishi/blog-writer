@@ -77,6 +77,14 @@ def deploy(path: str | Path, service: Service) -> dict:
     if report["errors"]:
         raise DeployError("the artifact does not verify here: " + "; ".join(report["errors"][:5]))
     aid = report["artifact_id"]
+    # the same content was registered before (e.g. a preference disabled again): ids are content
+    # hashes and registered artifacts do not change, so there is nothing to upload
+    try:
+        known = service.call("GET", f"/artifacts/{aid}")
+    except DeployError:
+        known = None
+    if known and known.get("status") in ("staged", "active", "retired"):
+        return {**known, "already": True}
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
     for rel in [*sorted(manifest["files"]), "manifest.json"]:
         service.call(

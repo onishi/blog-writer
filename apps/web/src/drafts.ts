@@ -23,6 +23,7 @@ import {
   type Outline,
   outlineRefs,
   reviseStagePrompt,
+  titleStagePrompt,
   outlineStagePrompt,
   PLAN_CANDIDATES,
   type Plan,
@@ -68,6 +69,7 @@ interface DraftRow {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  title: string | null;
   completed_body_id: string | null;
   completed_at: string | null;
 }
@@ -247,6 +249,9 @@ export async function view(env: Env, id: string) {
     brief_rev: d.brief_rev,
     approved: { plan: d.approved_plan_id, outline: d.approved_outline_id, body: d.approved_body_id },
     completed: d.completed_body_id ? { body: d.completed_body_id, at: d.completed_at } : null,
+    // the article's title: set in proofreading, else the approved plan's
+    title: d.title ?? (d.approved_plan_id ? ((byId.get(d.approved_plan_id) && (JSON.parse(byId.get(d.approved_plan_id)!.content) as { title: string }).title) ?? null) : null),
+    title_set: d.title != null,
     versions: shown,
     generations: gens.results.map((g) => ({ ...g, refs: JSON.parse(g.refs as string) })),
     created_by: d.created_by,
@@ -501,18 +506,7 @@ export async function revise(
   const engine = await registry.engineFor(env, d.artifact_id);
   const prompt = reviseStagePrompt(engine, brief, blocks, start, end, instruction, promptOptions(JSON.parse(d.options) as Options));
   const hints = { target: blocks.slice(start, end).join("\n\n"), instruction };
-  const genId = ulid("gen");
-  const refs = prompt.references.map((r) => ({ id: r.article.id, title: r.article.title, role: r.role, aspects: r.aspects }));
-  const inputHash = await sha256(JSON.stringify({ model: llm.model, v: prompt.promptVersion, s: prompt.system, u: prompt.user }));
-  const record = (out: { output?: string; error?: string; res?: Awaited<ReturnType<Provider["complete"]>>; ms: number }) =>
-    env.DB.prepare(
-      "INSERT INTO generations (id, draft_id, kind, artifact_id, provider, model, prompt_version, input_hash, refs, cluster, output," +
-        " input_tokens, output_tokens, stop_reason, duration_ms, error, actor, created_at) VALUES (?, ?, 'revise', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    ).bind(
-      genId, id, engine.artifactId, llm.name, out.res?.model ?? llm.model, prompt.promptVersion, inputHash, JSON.stringify(refs),
-      prompt.cluster, out.output ?? null, out.res?.inputTokens ?? null, out.res?.outputTokens ?? null, out.res?.stopReason ?? null,
-      out.ms, out.error ?? null, actor, now(),
-    );
+  const { genId, record } = await recorder(env, llm, id, "revise", engine.artifactId, prompt, actor);
   const started = Date.now();
   let res;
   let replacement: string;
@@ -707,6 +701,7 @@ export async function feedback(env: Env, id: string) {
     options: v.options,
     completed: v.completed,
     stage: v.stage,
+    title: v.title,
     final_markdown: finished ? (finished.content as { markdown: string }).markdown : null,
     versions: v.versions.map(({ approved, stale, ...x }) => ({ ...x, approved, stale })),
     events: events.results.map((e) => ({ ...e, note: parseNote(e.note as string | null) })),
@@ -722,3 +717,75 @@ const parseNote = (n: string | null) => {
     return n;
   }
 };
+
+type Completion = Awaited<ReturnType<Provider["complete"]>>;
+
+/** A row of `generations` for one model call, to insert once the call ends (or fails). */
+async function recorder(env: Env, llm: Provider, id: string, kind: string, artifactId: string, prompt: StagePrompt, actor: string | null) {
+  const genId = ulid("gen");
+  const refs = prompt.references.map((r) => ({ id: r.article.id, title: r.article.title, role: r.role, aspects: r.aspects }));
+  const inputHash = await sha256(JSON.stringify({ model: llm.model, v: prompt.promptVersion, s: prompt.system, u: prompt.user }));
+  const record = (out: { output?: string; error?: string; res?: Completion; ms: number }) =>
+    env.DB.prepare(
+      "INSERT INTO generations (id, draft_id, kind, artifact_id, provider, model, prompt_version, input_hash, refs, cluster, output," +
+        " input_tokens, output_tokens, stop_reason, duration_ms, error, actor, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ).bind(
+      genId, id, kind, artifactId, llm.name, out.res?.model ?? llm.model, prompt.promptVersion, inputHash, JSON.stringify(refs),
+      prompt.cluster, out.output ?? null, out.res?.inputTokens ?? null, out.res?.outputTokens ?? null, out.res?.stopReason ?? null,
+      out.ms, out.error ?? null, actor, now(),
+    );
+  return { genId, record };
+}
+
+// -- title (Phase 6) ----------------------------------------------------------------------------
+
+export const MAX_TITLE = 200;
+
+/** Title candidates for the approved body, in this author's way of titling. */
+export async function suggestTitles(env: Env, llm: Provider, id: string, input: { instruction?: unknown }, actor: string | null) {
+  const d = await row(env, id);
+  const v = await view(env, id);
+  if (v.stage !== "proofread" && v.stage !== "done") throw new RegistryError("approve a body that is up to date first", 409);
+  const instruction = typeof input.instruction === "string" ? input.instruction.trim() : "";
+  if (instruction.length > MAX_INSTRUCTION) throw new RegistryError(`the instruction is longer than ${MAX_INSTRUCTION} characters`, 400);
+  const markdown = (v.versions.find((x) => x.id === v.approved.body)!.content as { markdown: string }).markdown;
+  const engine = await registry.engineFor(env, d.artifact_id);
+  const prompt = titleStagePrompt(engine, JSON.parse(d.brief) as Brief, markdown, v.title ?? "", {
+    ...promptOptions(JSON.parse(d.options) as Options),
+    instruction,
+  });
+  const { genId, record } = await recorder(env, llm, id, "title", engine.artifactId, prompt, actor);
+  const started = Date.now();
+  let res: Completion | undefined;
+  let titles: string[];
+  try {
+    res = await llm.complete({ kind: "title", system: prompt.system, user: prompt.user, schema: prompt.schema, hints: { theme: v.brief.theme, instruction } });
+    let data: { titles?: unknown };
+    try {
+      data = JSON.parse(res.text);
+    } catch {
+      throw new ParseError("the model's titles are not JSON");
+    }
+    titles = [...new Set((Array.isArray(data.titles) ? data.titles : []).filter((t): t is string => typeof t === "string").map((t) => t.trim()).filter((t) => t && t.length <= MAX_TITLE))];
+    if (!titles.length) throw new ParseError("the model gave no titles");
+  } catch (e) {
+    await record({ error: (e as Error).message, res, output: res?.text, ms: Date.now() - started }).run();
+    throw e;
+  }
+  await record({ res, output: res.text, ms: Date.now() - started }).run();
+  return { generation_id: genId, titles };
+}
+
+/** Set the article's title (null: back to the approved plan's). */
+export async function setTitle(env: Env, id: string, input: { title?: unknown; generation_id?: unknown }, actor: string | null) {
+  const before = await view(env, id);
+  const title = input.title === null ? null : typeof input.title === "string" ? input.title.trim() : undefined;
+  if (title === undefined || title === "") throw new RegistryError("title must be a non-empty string, or null", 400);
+  if (title && title.length > MAX_TITLE) throw new RegistryError(`the title is longer than ${MAX_TITLE} characters`, 400);
+  const from = typeof input.generation_id === "string" ? input.generation_id : null; // picked from these candidates
+  await env.DB.batch([
+    env.DB.prepare("UPDATE drafts SET title = ?, updated_at = ? WHERE id = ?").bind(title, now(), id),
+    event(env, id, "title", null, actor, JSON.stringify({ from: before.title, to: title, generation_id: from })),
+  ]);
+  return view(env, id);
+}

@@ -165,6 +165,10 @@ api.use("/drafts/:id/*", async (c, next) => {
   await next();
 });
 api.post("/drafts/:id/complete", async (c) => c.json(await drafts.complete(c.env, c.req.param("id"), actor(c))));
+api.post("/drafts/:id/title/suggest", async (c) =>
+  c.json(await drafts.suggestTitles(c.env, provider(c.env), c.req.param("id"), (await c.req.json<{ instruction?: string }>().catch(() => ({}))) ?? {}, actor(c))),
+);
+api.put("/drafts/:id/title", async (c) => c.json(await drafts.setTitle(c.env, c.req.param("id"), await body(c), actor(c))));
 api.get("/drafts/:id/feedback", async (c) => c.json(await drafts.feedback(c.env, c.req.param("id"))));
 api.get("/drafts", async (c) => c.json({ drafts: await drafts.list(c.env) }));
 api.post("/drafts", async (c) => c.json(await drafts.create(c.env, await body(c), actor(c)), 201));

@@ -451,8 +451,9 @@ def cmd_deploy(args, conn) -> int:
             raise SystemExit("no exported artifact; run `bw export` first")
         path = row[0]
     rec = deploy.deploy(path, deploy.Service(args.url))
-    print(f"{rec['id']}: {rec['status']} (profile {rec['profile_id']})")
-    if rec["status"] == "staged":
+    already = " (already registered: nothing uploaded)" if rec.get("already") else ""
+    print(f"{rec['id']}: {rec['status']} (profile {rec['profile_id']}){already}")
+    if rec["status"] in ("staged", "retired"):
         print(f"to write with it: bw remote activate {rec['id']}")
     return 0
 

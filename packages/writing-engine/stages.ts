@@ -241,6 +241,36 @@ const MEMO_RULE = {
 };
 const memoRule = (brief: Brief, stage?: "plan" | "outline" | "body") => (brief.memo ? MEMO_RULE.common + (stage ? MEMO_RULE[stage] : "") : "");
 
+// -- past articles to link to: their real URLs, so a model never makes one up ---------------
+
+export const LINKS_VERSION = "+links-1";
+export const MAX_LINKS = 10;
+
+export interface LinkCandidate {
+  title: string;
+  url: string;
+  published_at: string | null;
+}
+
+/** The references, then the articles most related to `text`, that have a URL; at most MAX_LINKS. */
+export function linkCandidates(engine: WritingEngine, refs: { article: { id: string } }[], text: string): LinkCandidate[] {
+  const ids = [...refs.map((r) => r.article.id), ...engine.index.search(text, MAX_LINKS).map((h) => h.article.id)];
+  const byId = new Map(engine.corpus.map((a) => [a.id, a]));
+  const out: LinkCandidate[] = [];
+  for (const id of new Set(ids)) {
+    const a = byId.get(id);
+    if (a?.url && out.length < MAX_LINKS) out.push({ title: a.title, url: a.url, published_at: a.published_at });
+  }
+  return out;
+}
+
+const linksPart = (links: LinkCandidate[]) =>
+  links.length ? ["<links>\n" + links.map((l) => `- ${l.title}（${(l.published_at ?? "").slice(0, 10) || "日付なし"}）: ${l.url}`).join("\n") + "\n</links>"] : [];
+const LINK_RULE =
+  "過去記事へリンクするときは、<links> にある URL をそのまま使うこと。<links> にない過去記事の URL を作ったり推測したりしないこと（見つからなければリンクにしない）。";
+const linkRule = (links: LinkCandidate[]) => (links.length ? LINK_RULE : "");
+const linksVersion = (links: LinkCandidate[]) => (links.length ? LINKS_VERSION : "");
+
 const NOTE = (note: string | undefined) =>
   note && note.trim() ? `\n<note>\n${note.trim()}\n</note>\n本人からの要望（<note>）も踏まえること。` : "";
 
@@ -313,20 +343,23 @@ export function bodyStagePrompt(
   }
   const ctx = engine.context(brief, { ...opts, pinned });
   const refIds = new Map(ctx.references.map((r, i) => [r.article.id, `R${i + 1}`]));
+  const links = linkCandidates(engine, ctx.references, [brief.theme, ...brief.key_points, brief.memo ?? ""].join(" "));
   const parts = [
     ...ctx.parts,
     "<brief>\n" + briefPrompt(brief) + "</brief>",
     ...memoPart(brief),
     "<plan>\n" + planPrompt(plan) + "</plan>",
     "<outline>\n" + outlinePrompt(outline, refIds) + "\n</outline>",
+    ...linksPart(links),
     "上の依頼（<brief>）について、承認済みの企画（<plan>）と構成（<outline>）に従って、この書き手として記事を書いてください。" +
       memoRule(brief, "body") +
+      linkRule(links) +
       NOTE(opts.note),
   ];
   return {
     system: SYSTEM_BASE + SYSTEM_STAGES + ctx.systemExtra,
     user: parts.join("\n\n"),
-    promptVersion: BODY_PROMPT_VERSION + memoVersion(brief) + ctx.renderVersion,
+    promptVersion: BODY_PROMPT_VERSION + memoVersion(brief) + linksVersion(links) + ctx.renderVersion,
     references: ctx.references,
     cluster: ctx.cluster,
     schema: null,
@@ -357,18 +390,20 @@ export function reviseStagePrompt(
 ): StagePrompt {
   const ctx = engine.context(brief, opts);
   const marked = [...blocks.slice(0, start), "<target>\n" + blocks.slice(start, end).join("\n\n") + "\n</target>", ...blocks.slice(end)];
+  const links = linkCandidates(engine, ctx.references, [brief.theme, instruction, ...blocks.slice(start, end)].join(" "));
   const parts = [
     ...ctx.parts,
     "<brief>\n" + briefPrompt(brief) + "</brief>",
     ...memoPart(brief),
     "<article>\n" + marked.join("\n\n") + "\n</article>",
     "<instruction>\n" + instruction.trim() + "\n</instruction>",
-    "上の記事（<article>）の <target> の部分だけを、指示（<instruction>）に従って書き直してください。書き直した部分だけを出力すること。" + memoRule(brief),
+    ...linksPart(links),
+    "上の記事（<article>）の <target> の部分だけを、指示（<instruction>）に従って書き直してください。書き直した部分だけを出力すること。" + memoRule(brief) + linkRule(links),
   ];
   return {
     system: SYSTEM_BASE + SYSTEM_REVISE + ctx.systemExtra,
     user: parts.join("\n\n"),
-    promptVersion: REVISE_PROMPT_VERSION + memoVersion(brief) + ctx.renderVersion,
+    promptVersion: REVISE_PROMPT_VERSION + memoVersion(brief) + linksVersion(links) + ctx.renderVersion,
     references: ctx.references,
     cluster: ctx.cluster,
     schema: null,

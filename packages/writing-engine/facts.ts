@@ -117,3 +117,42 @@ export function checkFacts(
   }
   return out;
 }
+
+// -- links -------------------------------------------------------------------------------------
+
+export type LinkSource = "past" | "external" | "suspect";
+
+export interface LinkCheck {
+  url: string;
+  label: string | null;
+  /** past: one of the author's articles; external: another site; suspect: likely made up */
+  source: LinkSource;
+  article: { id: string; title: string } | null;
+  at: number;
+}
+
+const PLACEHOLDER_HOSTS = /(^|\.)(example\.(com|net|org|jp)|localhost|test|invalid)$/i;
+const normUrl = (u: string) => u.replace(/^https?:\/\//i, "").replace(/[#?].*$/, "").replace(/\/+$/, "").toLowerCase();
+const hostOf = (u: string) => /^https?:\/\/([^/?#]+)/i.exec(u)?.[1].toLowerCase() ?? "";
+
+/**
+ * Every link in the article and whether it is real: one of the author's past articles, another
+ * site, or suspect (a placeholder host, or the blog's own host with no such article).
+ */
+export function checkLinks(markdown: string, corpus: Article[]): LinkCheck[] {
+  const byUrl = new Map(corpus.filter((a) => a.url).map((a) => [normUrl(a.url!), a]));
+  const blogHosts = new Set(corpus.filter((a) => a.url).map((a) => hostOf(a.url!)));
+  const out: LinkCheck[] = [];
+  const seen = new Set<number>();
+  const add = (url: string, label: string | null, at: number) => {
+    if (seen.has(at)) return;
+    seen.add(at);
+    const a = byUrl.get(normUrl(url));
+    const host = hostOf(url);
+    const source: LinkSource = a ? "past" : PLACEHOLDER_HOSTS.test(host) || blogHosts.has(host) ? "suspect" : "external";
+    out.push({ url, label, source, article: a ? { id: a.id, title: a.title } : null, at });
+  };
+  for (const m of markdown.matchAll(/\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)/g)) add(m[2], m[1] || null, m.index! + m[1].length + 3);
+  for (const m of markdown.matchAll(/https?:\/\/[^\s<>"）」、。)\]]+/g)) add(m[0], null, m.index!);
+  return out.sort((x, y) => x.at - y.at);
+}

@@ -786,8 +786,16 @@ const FACT_KIND: Record<string, string> = {
 };
 
 /** The facts in a body and where each is backed (依頼・過去記事・要確認). */
-function Facts({ draftId, vid, onFix }: { draftId: string; vid: string; onFix?: (f: Fact) => void }) {
-  const r = useApi<{ facts: Fact[] }>(`/drafts/${draftId}/versions/${vid}/facts`);
+interface LinkCheck {
+  url: string;
+  label: string | null;
+  source: "past" | "external" | "suspect";
+  article: { id: string; title: string } | null;
+  at: number;
+}
+
+function Facts({ draftId, vid, onFix }: { draftId: string; vid: string; onFix?: (at: number, instruction: string) => void }) {
+  const r = useApi<{ facts: Fact[]; links?: LinkCheck[] }>(`/drafts/${draftId}/versions/${vid}/facts`);
   if (r.error) return <Err error={r.error} />;
   if (!r.data) return <p className="muted">事実を確かめています…</p>;
   const by = (s: Fact["source"]) => r.data!.facts.filter((f) => f.source === s);
@@ -795,6 +803,8 @@ function Facts({ draftId, vid, onFix }: { draftId: string; vid: string; onFix?: 
   const unknown = by("unknown").filter((f) => f.kind !== "name");
   const names = by("unknown").filter((f) => f.kind === "name");
   const past = by("past");
+  const links = r.data.links ?? [];
+  const suspect = links.filter((l) => l.source === "suspect");
   return (
     <div className="facts">
       <strong>事実の確認</strong>
@@ -807,7 +817,7 @@ function Facts({ draftId, vid, onFix }: { draftId: string; vid: string; onFix?: 
               <li key={f.text}>
                 {f.text} <span className="muted">（{FACT_KIND[f.kind] ?? f.kind}）</span>{" "}
                 {onFix && (
-                  <button type="button" onClick={() => onFix(f)}>
+                  <button type="button" onClick={() => onFix(f.at, `「${f.text}」は依頼にも過去記事にもないので、使わずに、ぼかして書き直す`)}>
                     直す
                   </button>
                 )}
@@ -837,6 +847,28 @@ function Facts({ draftId, vid, onFix }: { draftId: string; vid: string; onFix?: 
         </details>
       )}
       <div className="muted">依頼にある {by("brief").length}</div>
+      {links.length > 0 && (
+        <div className="links-check">
+          <strong>リンク</strong>{" "}
+          {suspect.length ? <span className="badge warn">要確認 {suspect.length}</span> : <span className="badge ok">問題なし</span>}{" "}
+          <span className="muted">過去記事 {links.filter((l) => l.source === "past").length} ・ 外部サイト {links.filter((l) => l.source === "external").length}</span>
+          {suspect.length > 0 && (
+            <ul>
+              {suspect.map((l) => (
+                <li key={l.at}>
+                  {l.label ? `「${l.label}」→ ` : ""}
+                  <code>{l.url}</code> <span className="muted">（過去記事にない URL。作り話の可能性があります）</span>{" "}
+                  {onFix && (
+                    <button type="button" onClick={() => onFix(l.at, `リンク ${l.url} は過去記事にない URL なので、<links> にある正しい過去記事の URL に直すか、リンクを外す`)}>
+                      直す
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -1165,11 +1197,11 @@ function BodyView(props: {
       <Facts
         draftId={props.draftId}
         vid={props.vid}
-        onFix={(f) => {
-          const i = blockAt(props.markdown, f.at);
+        onFix={(at, text) => {
+          const i = blockAt(props.markdown, at);
           if (isLocked(i)) return;
           setSel([i, i + 1]);
-          setInstruction(`「${f.text}」は依頼にも過去記事にもないので、使わずに、ぼかして書き直す`);
+          setInstruction(text);
         }}
       />
     </>

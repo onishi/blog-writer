@@ -1235,6 +1235,7 @@ function Finish({ view, onView }: { view: View; onView: (v: View) => void }) {
           </a>
         </div>
       </section>
+      <ArticleReader title={view.title ?? view.brief.theme} markdown={markdown} hatena={settings?.hatena} label={done ? "完成した本文" : "決めた本文"} />
       <details className="optional">
         <summary>
           そのほかの操作 <span className="tag-optional">任意</span>
@@ -1457,4 +1458,38 @@ function NextStep(props: { view: View; sec: string; href: (k: any) => string; cu
       ? card("記事は完成しています", "コピーしてブログに貼れます。あとから直したら、もう一度「完成にする」を押します。", undefined, true)
       : card("タイトルを確かめて「完成にする」を押してください", "完成にすると、直した内容があなたの好みの学習に使われます。");
   return null;
+}
+
+/** The finished body, to read: as it will look, in Markdown, or in はてな記法. */
+function ArticleReader(props: { title: string; markdown: string; hatena?: { heading_space: boolean; list_space: boolean }; label: string }) {
+  const [show, setShow] = useState<"preview" | Format>("preview");
+  if (!props.markdown) return null;
+  return (
+    <section className="card reader">
+      <div className="toolbar">
+        <h2 style={{ margin: 0 }}>{props.label}</h2>
+        <span className="muted">{[...props.markdown].length.toLocaleString()} 字</span>
+        <span className="spacer" />
+        <span className="view-toggle">
+          {(["preview", "markdown", "hatena"] as const).map((k) => (
+            <button key={k} type="button" className={show === k ? "on" : ""} onClick={() => setShow(k)}>
+              {k === "preview" ? "プレビュー" : FORMATS[k]}
+            </button>
+          ))}
+        </span>
+      </div>
+      {show === "preview" ? (
+        <article className="article preview reader-body">
+          <h1>{props.title}</h1>
+          {splitBlocks(props.markdown).map((b, i) => (
+            <div key={i} className="reader-block">
+              <MarkdownBlock text={b} />
+            </div>
+          ))}
+        </article>
+      ) : (
+        <pre className="article">{show === "hatena" ? toHatena(props.markdown, props.hatena) : props.markdown}</pre>
+      )}
+    </section>
+  );
 }

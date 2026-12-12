@@ -4,6 +4,7 @@ import { toHatena } from "../../../../packages/writing-engine/hatena.ts";
 import { MarkdownBlock } from "../Markdown.tsx";
 import { api, ASPECTS, type Pick, picks, seenDrafts, STAGE_LABELS } from "../api.ts";
 import { Err, useAction, useApi } from "../hooks.tsx";
+import { type Format, FORMATS, useSettings } from "../settings.tsx";
 import { BriefForm, type BriefValue } from "./BriefForm.tsx";
 
 type Kind = "plan" | "outline" | "body";
@@ -755,6 +756,7 @@ function BodyView(props: {
   const [instruction, setInstruction] = useState("");
   const [compare, setCompare] = useState(false);
   const [show, setShow] = useState<"preview" | Format>("preview");
+  const [settings] = useSettings();
   const raw = show === "markdown";
   const checkAct = useAction();
   const [issues, setIssues] = useState<Issue[] | null>(null);
@@ -906,7 +908,7 @@ function BodyView(props: {
       {show === "hatena" ? (
         <>
           <p className="muted">はてなブログの「はてな記法モード」に貼る形です。段落を選んで直すときは、プレビューか Markdown に戻してください。</p>
-          <pre className="article">{toHatena(props.markdown)}</pre>
+          <pre className="article">{toHatena(props.markdown, settings?.hatena)}</pre>
         </>
       ) : (
       <div className={`article blocks ${raw ? "" : "preview"}`}>
@@ -1035,8 +1037,10 @@ function Finish({ view, onView }: { view: View; onView: (v: View) => void }) {
   const [copied, setCopied] = useState(false);
   const body = view.versions.find((v) => v.id === view.approved.body);
   const markdown: string = body?.content.markdown ?? "";
-  const [format, setFormat] = useFormat();
-  const text = format === "hatena" ? toHatena(markdown) : markdown;
+  const [settings] = useSettings();
+  const [chosen, setFormat] = useState<Format | null>(null);
+  const format = chosen ?? settings?.format ?? "markdown";
+  const text = format === "hatena" ? toHatena(markdown, settings?.hatena) : markdown;
   const label = FORMATS[format];
   const save = (name: string, text: string, type: string) => {
     const a = document.createElement("a");
@@ -1059,6 +1063,9 @@ function Finish({ view, onView }: { view: View; onView: (v: View) => void }) {
       <div className="row">
         <span className="muted">書き出す形式</span>
         <FormatToggle format={format} onChange={setFormat} />
+        <a className="muted" href="#/settings">
+          決まった形式や記法の細かい書き方は設定で
+        </a>
       </div>
       <div className="row">
         {!done && (
@@ -1173,22 +1180,7 @@ function TitleEditor({ view, onView }: { view: View; onView: (v: View) => void }
   );
 }
 
-// -- the format a body is copied in: Markdown or はてな記法, remembered on this browser ----
-
-type Format = "markdown" | "hatena";
-const FORMATS: Record<Format, string> = { markdown: "Markdown", hatena: "はてな記法" };
-const FORMAT_KEY = "blog-writer:format";
-
-function useFormat(): [Format, (f: Format) => void] {
-  const [f, setF] = useState<Format>(() => (localStorage.getItem(FORMAT_KEY) === "hatena" ? "hatena" : "markdown"));
-  return [
-    f,
-    (x) => {
-      localStorage.setItem(FORMAT_KEY, x);
-      setF(x);
-    },
-  ];
-}
+// -- the format a body is copied in: the default comes from 設定, a toggle changes it here -----
 
 function FormatToggle({ format, onChange }: { format: Format; onChange: (f: Format) => void }) {
   return (

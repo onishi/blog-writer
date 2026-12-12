@@ -305,7 +305,7 @@ bw remote list
 - Cloudflare 上の執筆サービス（`https://blog-writer.wagaya.org`）には、Wagaya ID でログインします。CLI はサービスのトークンを `BW_SERVICE_TOKEN` から読み、`BW_SERVICE_URL` に送ります。詳しくは [docs/adr/0014-wagaya-id-login.md](docs/adr/0014-wagaya-id-login.md) にあります。
 - 手元の模擬環境のデータは `apps/web/.wrangler/` に残ります。Git には入りません。
 
-- 完成した本文は「Markdown」か「はてな記法」でコピー・ダウンロードできます（はてなブログの「はてな記法モード」に貼る形。変換の決まりは [ADR 0016](docs/adr/0016-partial-revision.md)）。本文の表示でも「はてな記法」を選べます。
+- 完成した本文は「Markdown」か「はてな記法」でコピー・ダウンロードできます（はてなブログの「はてな記法モード」に貼る形。変換の決まりは [ADR 0016](docs/adr/0016-partial-revision.md)）。本文の表示でも「はてな記法」を選べます。最初に選ばれる形式と、はてな記法の細かい書き方（見出し・リストの記号のあとに空白を入れるか）は「設定」で決めます。
 
 ### 校正から好みを学ぶ（Phase 7）
 

@@ -40,4 +40,10 @@ describe("Markdown → はてな記法", () => {
   it("converts tables with a header row", () => {
     expect(toHatena("| 名前 | 数 |\n| --- | ---: |\n| 桜 | 3 |\n")).toBe("|*名前|*数|\n|桜|3|\n");
   });
+
+  it("puts a space after the heading and list marks when asked", () => {
+    const md = "## 見出し\n\n- a\n  - b\n1. c\n";
+    expect(toHatena(md, { heading_space: true })).toBe("* 見出し\n\n-a\n--b\n+c\n");
+    expect(toHatena(md, { list_space: true })).toBe("*見出し\n\n- a\n-- b\n+ c\n");
+  });
 });

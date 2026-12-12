@@ -6,6 +6,7 @@ import { makeBrief } from "../../../packages/writing-engine/engine.ts";
 import { authRoutes, requireUser, type User } from "./auth.ts";
 import type { Env } from "./env.ts";
 import * as drafts from "./drafts.ts";
+import * as settings from "./settings.ts";
 import * as sync from "./sync.ts";
 import { type Kind, ParseError } from "./drafts.ts";
 import { LLMError, provider } from "./llm.ts";
@@ -32,6 +33,9 @@ api.use("*", requireUser());
 const actor = (c: { get: (k: "user") => User }) => c.get("user").email ?? c.get("user").sub;
 
 api.get("/me", (c) => c.json(c.get("user")));
+
+api.get("/settings", async (c) => c.json(await settings.get(c.env)));
+api.put("/settings", async (c) => c.json(await settings.put(c.env, await c.req.json().catch(() => null))));
 
 api.get("/artifacts", async (c) => c.json({ artifacts: await registry.list(c.env) }));
 

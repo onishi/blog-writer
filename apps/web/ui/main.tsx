@@ -5,9 +5,10 @@ import { ArtifactPage, BurdenPage, Dashboard } from "./pages/Dashboard.tsx";
 import { DraftPage } from "./pages/Draft.tsx";
 import { Library } from "./pages/Library.tsx";
 import { NewDraft } from "./pages/NewDraft.tsx";
+import { SettingsPage } from "./pages/Settings.tsx";
 import "./style.css";
 
-// hash routes: #/ #/new #/library #/burden #/artifact #/drafts/<id>[/<section>]
+// hash routes: #/ #/new #/library #/burden #/artifact #/settings #/drafts/<id>[/<section>]
 function useRoute() {
   const [hash, setHash] = useState(location.hash.slice(1) || "/");
   useEffect(() => {
@@ -37,6 +38,7 @@ function App() {
     "/new": () => <NewDraft />,
     "/burden": () => <BurdenPage />,
     "/artifact": () => <ArtifactPage />,
+    "/settings": () => <SettingsPage />,
   };
   const page = draft ? <DraftPage id={draft[1]} section={draft[2]} key={draft[1]} /> : (pages[route] ?? (() => <Dashboard />))();
   useEffect(() => {
@@ -57,6 +59,7 @@ function App() {
           {tab("/library", "記事ライブラリ")}
           {tab("/burden", "校正の記録")}
           {tab("/artifact", "学習成果物")}
+          {tab("/settings", "設定")}
         </nav>
         <Account />
       </header>

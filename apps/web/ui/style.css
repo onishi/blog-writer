@@ -38,7 +38,7 @@ h3 { font-size: 1rem; margin: 12px 0 4px; }
 @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
 label { display: block; margin: 8px 0 2px; font-size: 0.9em; color: var(--muted); }
 input, textarea, select { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; width: 100%; box-sizing: border-box; }
-input[type="checkbox"] { width: auto; }
+input[type="checkbox"], input[type="radio"] { width: auto; }
 button { font: inherit; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button:disabled { opacity: 0.5; cursor: default; }
@@ -102,3 +102,4 @@ td, th { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: lef
 .blocks .block .chapter { position: absolute; right: 0; top: 0; font-size: 11px; padding: 0 6px; opacity: 0; }
 .blocks .block:hover .chapter { opacity: 0.8; }
 .blocks .block .chapter:disabled { opacity: 0.3; cursor: default; }
+.option { display: flex; gap: 6px; align-items: center; color: inherit; font-size: 1em; margin: 6px 0; }

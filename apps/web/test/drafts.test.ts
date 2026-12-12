@@ -551,3 +551,16 @@ describe("gemini provider", () => {
     await expect(answer({ promptFeedback: { blockReason: "SAFETY" } }).complete({ kind: "body", system: "", user: "", schema: null })).rejects.toThrow("blocked");
   });
 });
+
+describe("settings", () => {
+  const put = (data: unknown) => json("/settings", { method: "PUT", body: JSON.stringify(data) });
+  it("has defaults, changes only what is sent, and refuses bad values", async () => {
+    expect((await json("/settings")).body).toEqual({ format: "markdown", hatena: { heading_space: false, list_space: false } });
+    expect((await put({ format: "hatena", hatena: { list_space: true } })).body).toEqual({ format: "hatena", hatena: { heading_space: false, list_space: true } });
+    expect((await put({ hatena: { heading_space: true } })).body).toEqual({ format: "hatena", hatena: { heading_space: true, list_space: true } });
+    expect((await json("/settings")).body.hatena).toEqual({ heading_space: true, list_space: true });
+    for (const bad of [{ format: "html" }, { hatena: { list_space: "yes" } }, { hatena: { other: true } }, { color: "red" }, [], null]) {
+      expect((await put(bad)).status).toBe(400);
+    }
+  });
+});

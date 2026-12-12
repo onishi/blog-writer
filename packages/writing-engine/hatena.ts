@@ -63,13 +63,20 @@ const line = (s: string) => {
   return /^[*\-+:|>=]/.test(t) ? ` ${t}` : t;
 };
 
+export interface HatenaOptions {
+  /** `* 見出し` instead of `*見出し`. */
+  heading_space?: boolean;
+  /** `- 項目` instead of `-項目`. */
+  list_space?: boolean;
+}
+
 const FENCE = /^\s*(```|~~~)\s*([\w+#.-]*)/;
 
-function block(b: string, rank: Map<number, number>): string {
+function block(b: string, rank: Map<number, number>, o: HatenaOptions): string {
   const lines = b.split("\n");
   let m: RegExpExecArray | null;
   if ((m = /^(#{1,6})\s+(.*)$/.exec(b)) && lines.length === 1) {
-    return "*".repeat(Math.min(3, rank.get(m[1].length) ?? 1)) + inline(m[2].trim());
+    return "*".repeat(Math.min(3, rank.get(m[1].length) ?? 1)) + (o.heading_space ? " " : "") + inline(m[2].trim());
   }
   if ((m = FENCE.exec(lines[0]))) {
     const end = lines.length > 1 && /^\s*(```|~~~)\s*$/.test(lines[lines.length - 1]) ? -1 : undefined;
@@ -85,7 +92,7 @@ function block(b: string, rank: Map<number, number>): string {
       const x = item.exec(l);
       if (x) {
         const depth = Math.min(3, 1 + Math.floor(x[1].replace(/\t/g, "  ").length / 2));
-        out.push((/\d/.test(x[2]) ? "+" : "-").repeat(depth) + inline(x[3]));
+        out.push((/\d/.test(x[2]) ? "+" : "-").repeat(depth) + (o.list_space ? " " : "") + inline(x[3]));
       } else out[out.length - 1] += "<br>" + inline(l.trim());
     }
     return out.join("\n");
@@ -109,9 +116,9 @@ function table(lines: string[]): string {
 }
 
 /** A Markdown body in はてな記法. Blocks stay one blank line apart (one paragraph each). */
-export function toHatena(markdown: string): string {
+export function toHatena(markdown: string, options: HatenaOptions = {}): string {
   const blocks = splitBlocks(markdown);
   const levels = [...new Set(blocks.flatMap((b) => (/^(#{1,6})\s/.exec(b) && !b.includes("\n") ? [/^#+/.exec(b)![0].length] : [])))].sort();
   const rank = new Map(levels.map((l, i) => [l, i + 1]));
-  return blocks.map((b) => block(b, rank)).join("\n\n") + "\n";
+  return blocks.map((b) => block(b, rank, options)).join("\n\n") + "\n";
 }

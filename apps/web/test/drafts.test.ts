@@ -459,6 +459,9 @@ describe("feedback sync and metrics (Phase 7)", () => {
     const m = (await json("/metrics")).body;
     const row = m.drafts.find((d: any) => d.id === id);
     expect(row).toMatchObject({ theme: brief.theme, learning_excluded: false, metrics: { revisions: 0, revisions_kept: 0 } });
+    expect(m.by.length).toEqual([{ key: "〜1500字", n: m.drafts.length, edit_distance: expect.any(Number), proofread_minutes: expect.any(Number), revisions_kept: null }]);
+    expect(m.by.mode.map((g: any) => g.key)).toContain("auto");
+    expect(m.by.artifact.reduce((a: number, g: any) => a + g.n, 0)).toBe(m.drafts.length);
     expect(m.sync).toHaveProperty("pending");
     expect(m).toHaveProperty("active_artifact");
   });

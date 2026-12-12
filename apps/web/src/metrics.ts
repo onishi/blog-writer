@@ -67,3 +67,47 @@ export function draftMetrics(view: {
     revisions_kept: revisions.filter((v) => inChain.has(v.id)).length,
   };
 }
+
+type DraftMetrics = NonNullable<ReturnType<typeof draftMetrics>>;
+export interface Group {
+  key: string;
+  n: number;
+  edit_distance: number | null; // mean
+  proofread_minutes: number | null; // median
+  revisions_kept: number | null; // kept / all, null when there were none
+}
+
+const LENGTHS: [number, string][] = [
+  [1500, "〜1500字"],
+  [4000, "1500〜4000字"],
+  [Infinity, "4000字〜"],
+];
+export const LENGTH_ORDER = LENGTHS.map(([, k]) => k);
+export const lengthBand = (chars: number) => LENGTHS.find(([max]) => chars < max)![1];
+
+const round = (x: number) => Math.round(x * 1000) / 1000;
+
+function summarize(key: string, ms: DraftMetrics[]): Group {
+  const dist = ms.flatMap((m) => (m.edit_distance == null ? [] : [m.edit_distance]));
+  const mins = ms.flatMap((m) => (m.proofread_minutes == null ? [] : [m.proofread_minutes])).sort((a, b) => a - b);
+  const half = Math.floor(mins.length / 2);
+  const revs = ms.reduce((a, m) => a + m.revisions, 0);
+  return {
+    key,
+    n: ms.length,
+    edit_distance: dist.length ? round(dist.reduce((a, b) => a + b, 0) / dist.length) : null,
+    proofread_minutes: !mins.length ? null : mins.length % 2 ? mins[half] : (mins[half - 1] + mins[half]) / 2,
+    revisions_kept: revs ? round(ms.reduce((a, m) => a + m.revisions_kept, 0) / revs) : null,
+  };
+}
+
+/** The burden of finished drafts grouped by a key, in the order the keys first appear. */
+export function breakdown<T extends { metrics: DraftMetrics | null }>(rows: T[], key: (r: T, m: DraftMetrics) => string): Group[] {
+  const groups = new Map<string, DraftMetrics[]>();
+  for (const r of rows) {
+    if (!r.metrics) continue;
+    const k = key(r, r.metrics);
+    groups.set(k, [...(groups.get(k) ?? []), r.metrics]);
+  }
+  return [...groups].map(([k, ms]) => summarize(k, ms));
+}

@@ -35,12 +35,31 @@ describe("blocks", () => {
   });
 });
 
-import { editDistance } from "../src/metrics.ts";
+import { breakdown, editDistance, lengthBand } from "../src/metrics.ts";
 describe("edit distance", () => {
   it("is 0 for the same text and grows with changes, by the longer length", () => {
     expect(editDistance("あいう", "あいう")).toBe(0);
     expect(editDistance("あいう", "あいえ")).toBeCloseTo(1 / 3);
     expect(editDistance("", "abc")).toBe(1);
     expect(editDistance("", "")).toBe(0);
+  });
+});
+
+describe("burden breakdown", () => {
+  const m = (edit_distance: number | null, proofread_minutes: number, revisions: number, revisions_kept: number) =>
+    ({ edit_distance, proofread_minutes, revisions, revisions_kept, body_chars: 0, steps: 0, plan_first: true, outline_first: true, title_kept: true });
+  it("groups by a key: mean distance, median minutes, kept revisions", () => {
+    const rows = [
+      { k: "a", metrics: m(0.1, 10, 2, 1) },
+      { k: "b", metrics: m(0.5, 5, 0, 0) },
+      { k: "a", metrics: m(0.3, 30, 2, 2) },
+      { k: "a", metrics: m(null, 20, 0, 0) },
+      { k: "c", metrics: null },
+    ];
+    expect(breakdown(rows, (r) => r.k)).toEqual([
+      { key: "a", n: 3, edit_distance: 0.2, proofread_minutes: 20, revisions_kept: 0.75 },
+      { key: "b", n: 1, edit_distance: 0.5, proofread_minutes: 5, revisions_kept: null },
+    ]);
+    expect([lengthBand(1499), lengthBand(1500), lengthBand(9999)]).toEqual(["〜1500字", "1500〜4000字", "4000字〜"]);
   });
 });

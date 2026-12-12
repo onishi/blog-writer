@@ -14,7 +14,7 @@
 
 import { type Brief, makeBrief, type PromptOptions } from "../../../packages/writing-engine/engine.ts";
 import { blockKey, joinBlocks, spliceBlocks, splitBlocks } from "../../../packages/writing-engine/blocks.ts";
-import { draftMetrics } from "./metrics.ts";
+import { LENGTH_ORDER, breakdown, draftMetrics, lengthBand } from "./metrics.ts";
 import * as sync from "./sync.ts";
 import { checkFacts, FACTS_VERSION } from "../../../packages/writing-engine/facts.ts";
 import {
@@ -922,21 +922,35 @@ export async function consistency(env: Env, llm: Provider, id: string, vid: stri
 }
 
 /** Proofreading burden per completed draft, the sync state and the active artifact (Phase 7-D). */
+async function burden(env: Env, id: string) {
+  const v = await view(env, id);
+  return {
+    id,
+    theme: v.brief.theme,
+    title: v.title,
+    artifact_id: v.artifact_id,
+    completed_at: v.completed!.at,
+    learning_excluded: v.learning_excluded,
+    mode: v.options.mode,
+    metrics: draftMetrics(v as unknown as Parameters<typeof draftMetrics>[0]),
+  };
+}
+
 export async function metrics(env: Env) {
   const done = await env.DB.prepare("SELECT id FROM drafts WHERE completed_body_id IS NOT NULL ORDER BY completed_at").all<{ id: string }>();
-  const drafts = [];
-  for (const { id } of done.results) {
-    const v = await view(env, id);
-    drafts.push({
-      id,
-      theme: v.brief.theme,
-      title: v.title,
-      artifact_id: v.artifact_id,
-      completed_at: v.completed!.at,
-      learning_excluded: v.learning_excluded,
-      metrics: draftMetrics(v as unknown as Parameters<typeof draftMetrics>[0]),
-    });
-  }
+  const drafts: Awaited<ReturnType<typeof burden>>[] = [];
+  for (const { id } of done.results) drafts.push(await burden(env, id));
   const a = await registry.active(env);
-  return { drafts, sync: await sync.status(env), active_artifact: a?.id ?? null };
+  const byLength = breakdown(drafts, (_, m) => lengthBand(m.body_chars));
+  return {
+    drafts,
+    // the burden by length, by writing mode and by the artifact the draft was written with
+    by: {
+      length: LENGTH_ORDER.flatMap((k) => byLength.filter((g) => g.key === k)),
+      mode: breakdown(drafts, (d) => (d.mode == null ? "auto" : String(d.mode))),
+      artifact: breakdown(drafts, (d) => d.artifact_id ?? "none"),
+    },
+    sync: await sync.status(env),
+    active_artifact: a?.id ?? null,
+  };
 }

@@ -294,6 +294,25 @@ export function DraftPage({ id, section }: { id: string; section?: string }) {
         versions={d.versions}
         ready={current("outline") ? null : "構成を承認すると書けます。"}
         onView={apply}
+        guide={
+          <>
+            <strong>本文の直し方</strong>
+            <ul>
+              <li>
+                段落を<b>クリックして選び</b>、画面の下に出る欄に指示を書いて「この部分を直す」。続けてクリックすると範囲が広がります。見出しの「章」でその章をまとめて選べます
+              </li>
+              <li>
+                <b>✎</b> で段落を自分で書き換え、<b>🔒</b> で AI に変えさせたくない段落を固定します
+              </li>
+              <li>
+                書き方全体を変えたいとき（「箇条書きでメモっぽく」など）は<b>「記事全体を書き直す」</b>
+              </li>
+              <li>
+                直した結果は新しい版として上に出ます。よい版の<b>「この本文にする」</b>を押すと、完成へ進めます
+              </li>
+            </ul>
+          </>
+        }
         render={(c: { markdown: string }, vid: string) => (
           <BodyView draftId={id} vid={vid} markdown={c.markdown} locked={d.versions.find((v) => v.id === vid)?.locked_blocks ?? []} revision={d.versions.find((v) => v.id === vid)?.revision ?? null} parent={d.versions.find((v) => v.id === d.versions.find((x) => x.id === vid)?.parent_id)?.content.markdown ?? null} parentId={d.versions.find((x) => x.id === vid)?.parent_id ?? null} approved={d.approved.body === vid} onView={apply} />
         )}
@@ -358,6 +377,13 @@ export function DraftPage({ id, section }: { id: string; section?: string }) {
   );
 }
 
+const APPROVE: Record<Kind, string> = { plan: "この企画にする", outline: "この構成にする", body: "この本文にする" };
+const REGEN: Record<Kind, { button: string; help: string }> = {
+  plan: { button: "別の案を出す", help: "切り口の違う企画をさらに出します" },
+  outline: { button: "構成を作り直す", help: "承認した企画から、別の構成を作ります" },
+  body: { button: "本文を作り直す", help: "企画と構成から本文を新しく書きます。今の本文を活かして直すなら、下の本文で直してください" },
+};
+
 /** One line for a folded version. */
 function summary(v: Version): string {
   const c = v.content;
@@ -377,7 +403,10 @@ function Stage(props: {
   onView: (v: View) => void;
   render: (content: any, versionId: string) => React.ReactNode;
   Editor: (p: { initial: any; onSave: (c: any) => void; onCancel: () => void; busy: boolean }) => React.ReactNode;
+  /** How to use this step, shown once there is something to review. */
+  guide?: React.ReactNode;
 }) {
+  const [regen, setRegen] = useState(false);
   const [note, setNote] = useState("");
   const [count, setCount] = useState(3);
   const [showOld, setShowOld] = useState(false);
@@ -404,6 +433,13 @@ function Stage(props: {
       <h2>{props.title}</h2>
       {props.ready ? (
         <p className="muted">{props.ready}</p>
+      ) : all.length && !regen ? (
+        <p className="regen-link">
+          <button type="button" onClick={() => setRegen(true)}>
+            {REGEN[props.kind].button}
+          </button>{" "}
+          <span className="muted">{REGEN[props.kind].help}</span>
+        </p>
       ) : (
         <div className="row">
           {props.kind === "plan" && (
@@ -417,23 +453,53 @@ function Stage(props: {
           )}
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="要望（任意）：もっとくだけた感じで、など" style={{ flex: 1 }} />
           <button
-            className="primary"
+            className={all.length ? "" : "primary"}
             disabled={act.busy}
-            onClick={() => call(`${base}/${props.kind}/generate`, { note: note || undefined, candidates: props.kind === "plan" ? count : undefined })}
+            onClick={async () => {
+              if (await call(`${base}/${props.kind}/generate`, { note: note || undefined, candidates: props.kind === "plan" ? count : undefined })) setRegen(false);
+            }}
           >
             {act.busy ? "生成中…" : all.length ? "もう一度出す" : "出す"}
           </button>
+          {all.length > 0 && (
+            <button type="button" onClick={() => setRegen(false)}>
+              やめる
+            </button>
+          )}
         </div>
       )}
       <Err error={act.error} />
+      {props.guide && shown.some((v) => !v.stale && v.status === "proposed") && <div className="guide">{props.guide}</div>}
       {shown.map((v) => (
         <div key={v.id} className={`card ${v.approved ? "approved" : ""} ${v.status === "rejected" ? "rejected" : ""}`}>
-          <div className="row muted">
-            {new Date(v.created_at).toLocaleString("ja-JP")}
-            {v.revision ? "・部分修正" : v.generation_id ? "・生成" : "・編集"}
-            {v.approved && <span className="badge ok">承認済み</span>}
+          <div className="row card-head">
+            <span className="muted">
+              {new Date(v.created_at).toLocaleString("ja-JP")}
+              {v.revision ? "・部分修正" : v.generation_id ? "・生成" : "・編集"}
+            </span>
+            {v.approved && <span className="badge ok">採用中（承認済み）</span>}
             {v.status === "rejected" && <span className="badge bad">却下</span>}
             {v.stale && <span className="badge warn">古い</span>}
+            <span className="spacer" />
+            {isOpen(v) && editing !== v.id && (
+              <>
+                {!v.approved && !v.stale && v.status === "proposed" && (
+                  <button className="primary" disabled={act.busy} onClick={() => call(`${base}/versions/${v.id}/approve`)} title="承認すると次の段階に進めます">
+                    {APPROVE[props.kind]}
+                  </button>
+                )}
+                {props.kind !== "body" && (
+                  <button disabled={act.busy} onClick={() => setEditing(v.id)}>
+                    編集
+                  </button>
+                )}
+                {!v.approved && v.status === "proposed" && (
+                  <button disabled={act.busy} onClick={() => call(`${base}/versions/${v.id}/reject`)} title="この案を使わない">
+                    却下
+                  </button>
+                )}
+              </>
+            )}
             {!v.approved && v.id !== newest?.id && editing !== v.id && (
               <button type="button" className="link" onClick={() => toggle(v.id)}>
                 {opened.has(v.id) ? "たたむ" : "開く"}
@@ -455,21 +521,14 @@ function Stage(props: {
             <>
               {props.render(v.content, v.id)}
               {v.stale && <p className="muted">古い理由：{STALE[v.stale]}</p>}
-              <div className="row" style={{ marginTop: 8 }}>
-                {!v.approved && !v.stale && v.status === "proposed" && (
-                  <button className="primary" disabled={act.busy} onClick={() => call(`${base}/versions/${v.id}/approve`)}>
-                    承認
+              {props.kind === "body" && (
+                <p className="muted">
+                  本文全体を Markdown のまま書き換えるときは{" "}
+                  <button type="button" className="link-inline" disabled={act.busy} onClick={() => setEditing(v.id)}>
+                    全文を編集
                   </button>
-                )}
-                <button disabled={act.busy} onClick={() => setEditing(v.id)}>
-                  編集
-                </button>
-                {!v.approved && v.status === "proposed" && (
-                  <button disabled={act.busy} onClick={() => call(`${base}/versions/${v.id}/reject`)}>
-                    却下
-                  </button>
-                )}
-              </div>
+                </p>
+              )}
             </>
           )}
         </div>
@@ -733,7 +792,7 @@ interface Issue {
 }
 const ISSUE_KIND: Record<string, string> = { contradiction: "食い違い", duplicate: "重複", gap: "つながり" };
 
-const blockRange = (start: number, end: number) => (end - start === 1 ? `第 ${start + 1} ブロック` : `第 ${start + 1}〜${end} ブロック`);
+const blockRange = (start: number, end: number) => (end - start === 1 ? `第 ${start + 1} 段落` : `第 ${start + 1}〜${end} 段落`);
 
 /** A body: its text by blocks, the fact check, and partial revision (Phase 6). */
 function BodyView(props: {
@@ -1009,19 +1068,8 @@ function BodyView(props: {
         ))}
       </div>
       )}
-      <Err error={lockAct.error} />
-      <Facts
-        draftId={props.draftId}
-        vid={props.vid}
-        onFix={(f) => {
-          const i = blockAt(props.markdown, f.at);
-          if (isLocked(i)) return;
-          setSel([i, i + 1]);
-          setInstruction(`「${f.text}」は依頼にも過去記事にもないので、使わずに、ぼかして書き直す`);
-        }}
-      />
       {sel && (
-        <div className="revise">
+        <div className="revise floating">
           <strong>{blockRange(sel[0], sel[1])}を直す</strong>
           <span className="muted">（ほかの部分は変わりません。直した結果は新しい版になります）</span>
           <textarea rows={2} value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="例：半分に短くする／もっとくだけた感じに／この段落の事実をぼかす" />
@@ -1047,6 +1095,17 @@ function BodyView(props: {
           </div>
         </div>
       )}
+      <Err error={lockAct.error} />
+      <Facts
+        draftId={props.draftId}
+        vid={props.vid}
+        onFix={(f) => {
+          const i = blockAt(props.markdown, f.at);
+          if (isLocked(i)) return;
+          setSel([i, i + 1]);
+          setInstruction(`「${f.text}」は依頼にも過去記事にもないので、使わずに、ぼかして書き直す`);
+        }}
+      />
     </>
   );
 }
@@ -1268,7 +1327,7 @@ function WholeRewrite(props: { locked: boolean; busy: boolean; error: string | n
         <button type="button" onClick={() => setOpen(true)}>
           記事全体を書き直す
         </button>{" "}
-        <span className="muted">内容はそのままで、書き方だけを指示して書き直します（「もう一度出す」は内容から作り直します）</span>
+        <span className="muted">内容はそのままで、書き方だけを指示して書き直します</span>
       </p>
     );
   }

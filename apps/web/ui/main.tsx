@@ -45,7 +45,7 @@ function App() {
     scrollTo(0, 0);
   }, [route]);
   const tab = (path: string, label: string) => (
-    <a href={`#${path}`} className={route === path || (path === "/" && !!draft) ? "active" : ""}>
+    <a href={`#${path}`} className={route === path || (path === "/" && (!!draft || route === "/new")) ? "active" : ""}>
       {label}
     </a>
   );
@@ -57,10 +57,9 @@ function App() {
           Blog Writer
         </a>
         <nav>
-          {tab("/", "下書き")}
-          {tab("/new", "新しい下書き")}
-          {tab("/library", "記事ライブラリ")}
+          {tab("/", "記事一覧")}
           {tab("/burden", "校正の記録")}
+          {tab("/library", "学習ライブラリ")}
           {tab("/artifact", "学習成果物")}
           {tab("/settings", "設定")}
         </nav>

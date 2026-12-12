@@ -157,7 +157,7 @@ export function DraftPage({ id, section }: { id: string; section?: string }) {
   return (
     <Articles.Provider value={articles}>
       <p className="muted crumbs">
-        <a href="#/">← 下書き一覧</a>
+        <a href="#/">← 記事一覧</a>
       </p>
       <h1>{d.title ?? d.brief.theme}</h1>
       <nav className="steps">
@@ -239,7 +239,7 @@ export function DraftPage({ id, section }: { id: string; section?: string }) {
               書き方のモード：<strong>{research.data.cluster.name}</strong> <span className="muted">{research.data.cluster.description}</span>
             </p>
           )}
-          <p className="muted">生成のたびに、次の記事の書き方を参考にさせます（事実は持ち込ませません）。変えたいときは、記事ライブラリで選んでから新しい下書きを作るか、依頼を変えてください。</p>
+          <p className="muted">生成のたびに、次の記事の書き方を参考にさせます（事実は持ち込ませません）。変えたいときは、学習ライブラリで選んでから新しい下書きを作るか、依頼を変えてください。</p>
           <ul>
             {research.data.references.map((r) => (
               <li key={r.id}>
@@ -762,7 +762,7 @@ function SectionRefs({ refs, onChange, total }: { refs: [string, string[]][]; on
           ))}
         </select>
       )}
-      {!full && !open.length && <p className="muted">候補は過去記事調査の記事と、記事ライブラリで「参考にする」を押した記事です。</p>}
+      {!full && !open.length && <p className="muted">候補は過去記事調査の記事と、学習ライブラリで「参考にする」を押した記事です。</p>}
     </>
   );
 }

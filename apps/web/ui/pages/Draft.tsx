@@ -778,6 +778,7 @@ function BodyView(props: {
       setEditing(null);
     });
   const act = useAction();
+  const wholeAct = useAction();
   const pick = (i: number) => {
     if (isLocked(i) || editing) return;
     if (!sel) return setSel([i, i + 1]);
@@ -905,6 +906,18 @@ function BodyView(props: {
           </div>
         </div>
       )}
+      <WholeRewrite
+        locked={props.locked.length > 0}
+        onRewrite={(text) =>
+          wholeAct.run(async () => {
+            const r = await api(`/drafts/${props.draftId}/versions/${props.vid}/revise`, { body: { start: 0, end: blocks.length, instruction: text } });
+            props.onView(r.draft);
+            return true;
+          })
+        }
+        busy={wholeAct.busy}
+        error={wholeAct.error}
+      />
       <div className="row view-toggle">
         {(["preview", "markdown", "hatena"] as const).map((k) => (
           <button key={k} type="button" className={show === k ? "on" : ""} onClick={() => setShow(k)}>
@@ -1242,5 +1255,52 @@ function MemoPanel({ view, onView, onSaved }: { view: View; onView: (v: View) =>
         <span className="muted">{made ? "保存すると依頼が変わり、今までの企画・構成・本文は「古い」になります（消えません）。" : "保存してから「出す」を押すと、メモに沿った企画を出します。"}</span>
       </div>
     </section>
+  );
+}
+
+/** Rewrite the whole body by one instruction, keeping its content: a revision of every block. */
+function WholeRewrite(props: { locked: boolean; busy: boolean; error: string | null; onRewrite: (instruction: string) => Promise<boolean | undefined> }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  if (!open) {
+    return (
+      <p className="whole">
+        <button type="button" onClick={() => setOpen(true)}>
+          記事全体を書き直す
+        </button>{" "}
+        <span className="muted">内容はそのままで、書き方だけを指示して書き直します（「もう一度出す」は内容から作り直します）</span>
+      </p>
+    );
+  }
+  return (
+    <div className="revise whole">
+      <strong>記事全体を書き直す</strong>
+      <span className="muted">（書いてある内容と話の順番はそのまま。直した結果は新しい版になり、この版も残ります）</span>
+      {props.locked ? (
+        <p className="muted">ロックした段落があるので、全体は書き直せません。ロックを外すか、段落を選んで直してください。</p>
+      ) : (
+        <>
+          <textarea rows={2} value={text} autoFocus onChange={(e) => setText(e.target.value)} placeholder="例：内容はそのままで、もっと箇条書きでメモっぽく／です・ます調に／全体を 2 割短く" />
+          <Err error={props.error} />
+          <div className="row">
+            <button
+              className="primary"
+              disabled={props.busy || !text.trim()}
+              onClick={async () => {
+                if (await props.onRewrite(text)) {
+                  setText("");
+                  setOpen(false);
+                }
+              }}
+            >
+              {props.busy ? "書き直しています…" : "この指示で全体を書き直す"}
+            </button>
+            <button type="button" onClick={() => setOpen(false)}>
+              やめる
+            </button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }

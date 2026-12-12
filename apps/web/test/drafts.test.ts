@@ -332,6 +332,17 @@ describe("partial revision", () => {
     expect((await post(`/drafts/${id}/versions/${gen.id}/undo`)).status).toBe(409);
   });
 
+  it("rewrites the whole body when every block is picked, and keeps the version it came from", async () => {
+    const { id, vid, md } = await withBody();
+    const n = md.trim().split("\n\n").length;
+    const r = await post(`/drafts/${id}/versions/${vid}/revise`, { start: 0, end: n, instruction: "内容はそのままで、箇条書きでメモっぽく" });
+    expect(r.status).toBe(201);
+    const nv = r.body.draft.versions.find((v: any) => v.id === r.body.version_id);
+    expect(nv.revision).toMatchObject({ start: 0, end: n });
+    expect(nv.content.markdown).toContain("箇条書きでメモっぽく");
+    expect(r.body.draft.versions.find((v: any) => v.id === vid).content.markdown.trim()).toBe(md.trim());
+  });
+
   it("checks the range, the instruction and the kind", async () => {
     const { id, vid } = await withBody();
     for (const b of [{ start: 3, end: 3, instruction: "x" }, { start: -1, end: 1, instruction: "x" }, { start: 0, end: 99, instruction: "x" }, { start: 0, end: 1, instruction: " " }]) {

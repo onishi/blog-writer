@@ -107,3 +107,4 @@ td, th { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: lef
 .memo pre, .memo-panel textarea { white-space: pre-wrap; font: inherit; }
 .memo pre { border-left: 3px solid var(--line); padding-left: 10px; margin: 6px 0; }
 .counter { margin: 2px 0 0; text-align: right; }
+.whole { margin: 4px 0 8px; }

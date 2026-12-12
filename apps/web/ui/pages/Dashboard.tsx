@@ -190,47 +190,49 @@ function Burden({ mode }: { mode: (key: string) => string }) {
   );
 }
 
+const NEXT: Record<string, string> = { plan: "企画を決める", outline: "構成を決める", body: "本文を書く・直す", proofread: "仕上げて完成へ", done: "見る" };
+
 export function Dashboard() {
   const drafts = useApi<{ drafts: DraftItem[] }>("/drafts");
   const list = drafts.data?.drafts ?? [];
   const writing = list.filter((d) => d.stage !== "done");
   const finished = list.filter((d) => d.stage === "done");
-  const table = (rows: DraftItem[]) => (
-    <table>
-      <tbody>
-        {rows.map((d) => (
-          <tr key={d.id}>
-            <td>
-              <a href={`#/drafts/${d.id}`}>{d.theme}</a>
-            </td>
-            <td>{STAGE_LABELS[d.stage] ?? d.stage}</td>
-            <td className="muted">{new Date(d.updated_at).toLocaleString("ja-JP")}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+  const items = (rows: DraftItem[]) => (
+    <div className="draft-list">
+      {rows.map((d) => (
+        <a key={d.id} className="draft-item" href={`#/drafts/${d.id}`}>
+          <span className="title">{d.theme}</span>
+          <span className={`badge ${d.stage === "done" ? "ok" : ""}`}>{STAGE_LABELS[d.stage] ?? d.stage}</span>
+          <span className="muted">{new Date(d.updated_at).toLocaleDateString("ja-JP")}</span>
+          <span className="go">{NEXT[d.stage] ?? "開く"} →</span>
+        </a>
+      ))}
+    </div>
   );
   return (
     <>
-      <div className="row">
-        <h1 style={{ flex: 1 }}>下書き</h1>
-        <a className="button primary" href="#/new">
-          新しい下書き
+      <div className="page-head">
+        <h1>下書き</h1>
+        <a className="button primary big" href="#/new">
+          ＋ 新しい下書き
         </a>
       </div>
       <Err error={drafts.error} />
       <h2>執筆中</h2>
       {drafts.data && !writing.length ? (
-        <p className="muted">
-          ありません。<a href="#/new">新しい下書き</a>から始めます。
-        </p>
+        <div className="empty">
+          <p>執筆中の下書きはありません。</p>
+          <a className="button primary" href="#/new">
+            新しい下書きを始める
+          </a>
+        </div>
       ) : (
-        table(writing)
+        items(writing)
       )}
       {finished.length > 0 && (
         <>
           <h2>完成</h2>
-          {table(finished)}
+          {items(finished)}
         </>
       )}
     </>

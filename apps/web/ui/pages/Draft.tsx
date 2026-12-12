@@ -157,23 +157,31 @@ export function DraftPage({ id, section }: { id: string; section?: string }) {
   return (
     <Articles.Provider value={articles}>
       <p className="muted crumbs">
-        <a href="#/">下書き</a> ／ 今の段階：{STAGE_LABELS[d.stage] ?? d.stage}
+        <a href="#/">← 下書き一覧</a>
       </p>
       <h1>{d.title ?? d.brief.theme}</h1>
       <nav className="steps">
-        {SECTIONS.map(([k, label]) =>
-          open[k] ? (
-            <a key={k} href={href(k)} className={`${sec === k ? "now" : ""} ${done[k] ? "done" : ""}`}>
-              {done[k] && k !== "brief" ? "✓ " : ""}
-              {label}
-            </a>
-          ) : (
-            <span key={k} className="off" title="前の段階を承認すると開きます">
-              {label}
-            </span>
-          ),
-        )}
+        {SECTIONS.filter(([k]) => k !== "log").map(([k, label], i) => (
+          <span key={k} style={{ display: "contents" }}>
+            {i > 0 && <span className="sep" />}
+            {open[k] ? (
+              <a href={href(k)} className={`${sec === k ? "now" : ""} ${done[k] && k !== "brief" ? "done" : ""}`}>
+                <span className="num">{done[k] && k !== "brief" ? "✓" : i + 1}</span>
+                {label}
+              </a>
+            ) : (
+              <span className="off" title="前の段階を決めると開きます">
+                <span className="num">{i + 1}</span>
+                {label}
+              </span>
+            )}
+          </span>
+        ))}
+        <a href={href("log")} className={`side ${sec === "log" ? "now" : ""}`} title="生成の記録と、下書きの削除">
+          記録
+        </a>
       </nav>
+      <NextStep view={d} sec={sec} href={href} current={(k) => !!current(k)} />
       <Err error={act.error} />
 
       {sec === "brief" && (
@@ -378,10 +386,30 @@ export function DraftPage({ id, section }: { id: string; section?: string }) {
 }
 
 const APPROVE: Record<Kind, string> = { plan: "この企画にする", outline: "この構成にする", body: "この本文にする" };
+const GEN: Record<Kind, { title: string; help: string; button: string; placeholder: string }> = {
+  plan: {
+    title: "まず企画を考えます",
+    help: "依頼と過去記事から、AI が切り口の違う企画（タイトル・切り口・主張）をいくつか出します。",
+    button: "企画案を出す",
+    placeholder: "例：もっとくだけた感じで／初心者向けの切り口で",
+  },
+  outline: {
+    title: "企画をもとに構成を作ります",
+    help: "見出しと、それぞれの章で書くこと・分量を AI が組み立てます。",
+    button: "構成を作る",
+    placeholder: "例：章は 3 つくらいに／最後に振り返りを入れて",
+  },
+  body: {
+    title: "構成に沿って本文を書きます",
+    help: "あなたの過去記事の書き方で、AI が本文を書きます。書けたら段落ごとに直せます。",
+    button: "本文を書く",
+    placeholder: "例：です・ます調で／コマンドは省略しないで",
+  },
+};
 const REGEN: Record<Kind, { button: string; help: string }> = {
   plan: { button: "別の案を出す", help: "切り口の違う企画をさらに出します" },
   outline: { button: "構成を作り直す", help: "承認した企画から、別の構成を作ります" },
-  body: { button: "本文を作り直す", help: "企画と構成から本文を新しく書きます。今の本文を活かして直すなら、下の本文で直してください" },
+  body: { button: "本文を作り直す", help: "企画と構成から本文を新しく書きます。今の本文を活かすなら、下の本文で段落を選んで直します" },
 };
 
 /** One line for a folded version. */
@@ -418,7 +446,10 @@ function Stage(props: {
   // open: the approved one and the newest proposal; the others show a line until opened
   const newest = all.find((v) => !v.approved && v.status === "proposed" && !v.stale);
   const [opened, setOpened] = useState<Set<string>>(new Set());
-  const isOpen = (v: Version) => v.approved || v.id === newest?.id || opened.has(v.id) || editing === v.id;
+  // plans and outlines are compared side by side: every live proposal is open; bodies are long, so only the newest
+  const live = (v: Version) => v.status === "proposed" && !v.stale;
+  const autoOpen = (v: Version) => v.approved || v.id === newest?.id || (props.kind !== "body" && live(v));
+  const isOpen = (v: Version) => autoOpen(v) || opened.has(v.id) || editing === v.id;
   const toggle = (vid: string) => setOpened((o) => new Set(o.has(vid) ? [...o].filter((x) => x !== vid) : [...o, vid]));
   const base = `/drafts/${props.draftId}`;
   const call = (path: string, body: unknown = {}) =>
@@ -428,48 +459,74 @@ function Stage(props: {
       return r;
     });
 
+  const generate = () =>
+    call(`${base}/${props.kind}/generate`, { note: note || undefined, candidates: props.kind === "plan" ? count : undefined }).then((r) => {
+      if (r) setRegen(false);
+    });
+  const extra = (
+    <details className="optional" open={!!note}>
+      <summary>
+        AI への追加指示 <span className="tag-optional">任意</span>
+      </summary>
+      <div className="row">
+        {props.kind === "plan" && (
+          <select value={count} onChange={(e) => setCount(Number(e.target.value))} style={{ width: "auto" }}>
+            {[1, 2, 3, 4, 5].map((n) => (
+              <option key={n} value={n}>
+                {n} 案
+              </option>
+            ))}
+          </select>
+        )}
+        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={GEN[props.kind].placeholder} style={{ flex: 1 }} />
+      </div>
+    </details>
+  );
+  const fresh = all.filter((v) => !v.stale && v.status !== "rejected").length === 0;
+
   return (
     <>
       <h2>{props.title}</h2>
       {props.ready ? (
         <p className="muted">{props.ready}</p>
-      ) : all.length && !regen ? (
-        <p className="regen-link">
+      ) : fresh ? (
+        <div className="card generate-card">
+          <strong>{GEN[props.kind].title}</strong>
+          <p>{GEN[props.kind].help}</p>
+          <button className="primary big" disabled={act.busy} onClick={generate}>
+            {act.busy ? "AI が考えています…" : GEN[props.kind].button}
+          </button>
+          {extra}
+        </div>
+      ) : !regen ? (
+        <p className="regen">
           <button type="button" onClick={() => setRegen(true)}>
             {REGEN[props.kind].button}
           </button>{" "}
           <span className="muted">{REGEN[props.kind].help}</span>
         </p>
       ) : (
-        <div className="row">
-          {props.kind === "plan" && (
-            <select value={count} onChange={(e) => setCount(Number(e.target.value))} style={{ width: "auto" }}>
-              {[1, 2, 3, 4, 5].map((n) => (
-                <option key={n} value={n}>
-                  {n} 案
-                </option>
-              ))}
-            </select>
-          )}
-          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="要望（任意）：もっとくだけた感じで、など" style={{ flex: 1 }} />
-          <button
-            className={all.length ? "" : "primary"}
-            disabled={act.busy}
-            onClick={async () => {
-              if (await call(`${base}/${props.kind}/generate`, { note: note || undefined, candidates: props.kind === "plan" ? count : undefined })) setRegen(false);
-            }}
-          >
-            {act.busy ? "生成中…" : all.length ? "もう一度出す" : "出す"}
-          </button>
-          {all.length > 0 && (
-            <button type="button" onClick={() => setRegen(false)}>
+        <div className="card">
+          <strong>{REGEN[props.kind].button}</strong>
+          <span className="muted"> {REGEN[props.kind].help}</span>
+          {extra}
+          <div className="row">
+            <button className="primary" disabled={act.busy} onClick={generate}>
+              {act.busy ? "AI が考えています…" : REGEN[props.kind].button}
+            </button>
+            <button type="button" className="ghost" onClick={() => setRegen(false)}>
               やめる
             </button>
-          )}
+          </div>
         </div>
       )}
       <Err error={act.error} />
-      {props.guide && shown.some((v) => !v.stale && v.status === "proposed") && <div className="guide">{props.guide}</div>}
+      {props.guide && shown.some((v) => !v.stale && v.status === "proposed") && (
+        <details className="guide">
+          <summary>使い方</summary>
+          {props.guide}
+        </details>
+      )}
       {shown.map((v) => (
         <div key={v.id} className={`card ${v.approved ? "approved" : ""} ${v.status === "rejected" ? "rejected" : ""}`}>
           <div className="row card-head">
@@ -500,7 +557,7 @@ function Stage(props: {
                 )}
               </>
             )}
-            {!v.approved && v.id !== newest?.id && editing !== v.id && (
+            {!autoOpen(v) && editing !== v.id && (
               <button type="button" className="link" onClick={() => toggle(v.id)}>
                 {opened.has(v.id) ? "たたむ" : "開く"}
               </button>
@@ -838,6 +895,7 @@ function BodyView(props: {
     });
   const act = useAction();
   const wholeAct = useAction();
+  const [wholeOpen, setWholeOpen] = useState(false);
   const pick = (i: number) => {
     if (isLocked(i) || editing) return;
     if (!sel) return setSel([i, i + 1]);
@@ -965,7 +1023,22 @@ function BodyView(props: {
           </div>
         </div>
       )}
+      <div className="toolbar">
+        <button type="button" onClick={() => setWholeOpen(!wholeOpen)} title="内容はそのままで、書き方だけを指示して書き直します">
+          ✨ 記事全体を書き直す
+        </button>
+        <span className="spacer" />
+        <span className="view-toggle">
+          {(["preview", "markdown", "hatena"] as const).map((k) => (
+            <button key={k} type="button" className={show === k ? "on" : ""} onClick={() => setShow(k)}>
+              {k === "preview" ? "プレビュー" : FORMATS[k]}
+            </button>
+          ))}
+        </span>
+      </div>
+      {wholeOpen && (
       <WholeRewrite
+        onClose={() => setWholeOpen(false)}
         locked={props.locked.length > 0}
         onRewrite={(text) =>
           wholeAct.run(async () => {
@@ -977,13 +1050,7 @@ function BodyView(props: {
         busy={wholeAct.busy}
         error={wholeAct.error}
       />
-      <div className="row view-toggle">
-        {(["preview", "markdown", "hatena"] as const).map((k) => (
-          <button key={k} type="button" className={show === k ? "on" : ""} onClick={() => setShow(k)}>
-            {k === "preview" ? "プレビュー" : FORMATS[k]}
-          </button>
-        ))}
-      </div>
+      )}
       {show === "hatena" ? (
         <>
           <p className="muted">はてなブログの「はてな記法モード」に貼る形です。段落を選んで直すときは、プレビューか Markdown に戻してください。</p>
@@ -1129,66 +1196,71 @@ function Finish({ view, onView }: { view: View; onView: (v: View) => void }) {
     URL.revokeObjectURL(a.href);
   };
   const done = view.stage === "done";
+  const copy = () =>
+    act.run(async () => {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
   return (
-    <section className={`card finish ${done ? "approved" : ""}`}>
-      <h2>完成</h2>
-      <TitleEditor view={view} onView={onView} />
-      <p className="muted">
-        {done
-          ? `${new Date(view.completed!.at!).toLocaleString()} に完成にしました。この版が記事の完成形として、学習のフィードバックに使われます。`
-          : "承認した本文で記事を完成にします。直した前後や指示は、学習のフィードバックとして残ります。完成にしたあとも直せます。"}
-      </p>
-      <Err error={act.error} />
-      <div className="row">
-        <span className="muted">書き出す形式</span>
-        <FormatToggle format={format} onChange={setFormat} />
-        <a className="muted" href="#/settings">
-          決まった形式や記法の細かい書き方は設定で
-        </a>
-      </div>
-      <div className="row">
-        {!done && (
-          <button className="primary" disabled={act.busy} onClick={() => act.run(async () => onView(await api(`/drafts/${view.id}/complete`, { body: {} })))}>
-            完成にする
+    <>
+      <section className={`card finish ${done ? "approved" : ""}`}>
+        <h2 style={{ marginTop: 0 }}>1. タイトル</h2>
+        <TitleEditor view={view} onView={onView} />
+        <h2>2. 完成にする</h2>
+        <p className="muted">
+          {done
+            ? `${new Date(view.completed!.at!).toLocaleString()} に完成にしました。あとから本文を直したら、もう一度ここで完成にします。`
+            : "決めた本文で記事を完成にします。直した前後や指示が、あなたの好みの学習に使われます。完成にしたあとも直せます。"}
+        </p>
+        <Err error={act.error} />
+        {done ? (
+          <span className="badge ok">完成済み</span>
+        ) : (
+          <button className="primary big" disabled={act.busy} onClick={() => act.run(async () => onView(await api(`/drafts/${view.id}/complete`, { body: {} })))}>
+            ✓ 完成にする
           </button>
         )}
-        <button
-          onClick={() =>
-            act.run(async () => {
-              await navigator.clipboard.writeText(text);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
-            })
-          }
-        >
-          {copied ? "コピーしました" : `${label}でコピー`}
-        </button>
-        <button onClick={() => save(`${(view.title ?? view.brief.theme).slice(0, 40) || "article"}.${format === "hatena" ? "txt" : "md"}`, text, format === "hatena" ? "text/plain" : "text/markdown")}>
-          {label}でダウンロード
-        </button>
-        {done && (
-          <button disabled={act.busy} onClick={() => act.run(async () => onView(await api(`/drafts/${view.id}/uncomplete`, { body: {} })))}>
-            完成を取り消す
+        <h2>3. ブログに貼る</h2>
+        <div className="row">
+          <FormatToggle format={format} onChange={setFormat} />
+          <button className={done ? "primary" : ""} onClick={copy}>
+            {copied ? "✓ コピーしました" : `${label}でコピー`}
           </button>
-        )}
-        <label className="muted">
+          <button onClick={() => save(`${(view.title ?? view.brief.theme).slice(0, 40) || "article"}.${format === "hatena" ? "txt" : "md"}`, text, format === "hatena" ? "text/plain" : "text/markdown")}>
+            ダウンロード
+          </button>
+          <a className="muted" href="#/settings">
+            形式の既定と記法の細かい書き方は設定で
+          </a>
+        </div>
+      </section>
+      <details className="optional">
+        <summary>
+          そのほかの操作 <span className="tag-optional">任意</span>
+          <span className="muted">学習に使うか・完成の取り消し・フィードバックの書き出し</span>
+        </summary>
+        <label className="option">
           <input
             type="checkbox"
             checked={!view.learning_excluded}
             disabled={act.busy}
             onChange={(e) => act.run(async () => onView(await api(`/drafts/${view.id}/learning`, { method: "PUT", body: { include: e.target.checked } })))}
-          />{" "}
-          学習に使う
+          />
+          この記事の校正を学習に使う
         </label>
-        <button
-          onClick={() =>
-            act.run(async () => save(`${view.id}-feedback.json`, JSON.stringify(await api(`/drafts/${view.id}/feedback`), null, 2), "application/json"))
-          }
-        >
-          フィードバックを書き出す
-        </button>
-      </div>
-    </section>
+        <div className="row">
+          {done && (
+            <button disabled={act.busy} onClick={() => act.run(async () => onView(await api(`/drafts/${view.id}/uncomplete`, { body: {} })))}>
+              完成を取り消す
+            </button>
+          )}
+          <button onClick={() => act.run(async () => save(`${view.id}-feedback.json`, JSON.stringify(await api(`/drafts/${view.id}/feedback`), null, 2), "application/json"))}>
+            フィードバックを書き出す（JSON）
+          </button>
+        </div>
+      </details>
+    </>
   );
 }
 
@@ -1234,14 +1306,19 @@ function TitleEditor({ view, onView }: { view: View; onView: (v: View) => void }
         )}
       </div>
       <div className="row">
-        <input className="grow" value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="タイトル案への要望（任意）：短く、問いかけにする、など" />
         <button
           disabled={act.busy}
           onClick={() => act.run(async () => setCands(await api(`/drafts/${view.id}/title/suggest`, { body: { instruction } })))}
         >
-          {act.busy ? "考えています…" : "タイトル案を出す"}
+          {act.busy ? "考えています…" : "✨ AI にタイトル案を出してもらう"}
         </button>
       </div>
+      <details className="optional" open={!!instruction}>
+        <summary>
+          AI への追加指示 <span className="tag-optional">任意</span>
+        </summary>
+        <input value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="例：短く／問いかけにする" />
+      </details>
       {cands && (
         <ul className="title-cands">
           {cands.titles.map((t) => (
@@ -1277,25 +1354,19 @@ function FormatToggle({ format, onChange }: { format: Format; onChange: (f: Form
 function MemoPanel({ view, onView, onSaved }: { view: View; onView: (v: View) => void; onSaved: () => void }) {
   const saved = view.brief.memo ?? "";
   const [memo, setMemo] = useState(saved);
-  const [open, setOpen] = useState(!view.versions.length || !!saved);
+  const [open, setOpen] = useState(!!saved);
   const act = useAction();
   const made = view.versions.some((v) => !v.stale);
-  if (!open) {
-    return (
-      <p>
-        <button type="button" onClick={() => setOpen(true)}>
-          ＋ 下書き・メモを書く
-        </button>
-      </p>
-    );
-  }
   return (
-    <section className="card memo-panel">
-      <MemoField value={memo} onChange={setMemo} rows={8} />
+    <details className="optional" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary>
+        下書き・メモ <span className="tag-optional">任意</span>
+        <span className="muted">{saved ? `${[...saved].length.toLocaleString()} 字のメモがあります` : "途中までの下書きや、書きたいことのメモを渡すと、企画・構成・本文がそれに沿います"}</span>
+      </summary>
+      <MemoField value={memo} onChange={setMemo} rows={8} bare />
       <Err error={act.error} />
       <div className="row">
         <button
-          className="primary"
           disabled={act.busy || memo.trim() === saved.trim()}
           onClick={() =>
             act.run(async () => {
@@ -1307,30 +1378,20 @@ function MemoPanel({ view, onView, onSaved }: { view: View; onView: (v: View) =>
           {act.busy ? "保存しています…" : "メモを保存"}
         </button>
         {memo.trim() !== saved.trim() && (
-          <button type="button" onClick={() => setMemo(saved)}>
+          <button type="button" className="ghost" onClick={() => setMemo(saved)}>
             元に戻す
           </button>
         )}
-        <span className="muted">{made ? "保存すると依頼が変わり、今までの企画・構成・本文は「古い」になります（消えません）。" : "保存してから「出す」を押すと、メモに沿った企画を出します。"}</span>
+        <span className="muted">{made ? "保存すると依頼が変わり、今までの企画・構成・本文は「古い」になります（消えません）。" : "保存してから企画案を出すと、メモに沿った企画になります。"}</span>
       </div>
-    </section>
+    </details>
   );
 }
 
 /** Rewrite the whole body by one instruction, keeping its content: a revision of every block. */
-function WholeRewrite(props: { locked: boolean; busy: boolean; error: string | null; onRewrite: (instruction: string) => Promise<boolean | undefined> }) {
-  const [open, setOpen] = useState(false);
+function WholeRewrite(props: { locked: boolean; busy: boolean; error: string | null; onClose: () => void; onRewrite: (instruction: string) => Promise<boolean | undefined> }) {
   const [text, setText] = useState("");
-  if (!open) {
-    return (
-      <p className="whole">
-        <button type="button" onClick={() => setOpen(true)}>
-          記事全体を書き直す
-        </button>{" "}
-        <span className="muted">内容はそのままで、書き方だけを指示して書き直します</span>
-      </p>
-    );
-  }
+  const setOpen = (o: boolean) => !o && props.onClose();
   return (
     <div className="revise whole">
       <strong>記事全体を書き直す</strong>
@@ -1362,4 +1423,38 @@ function WholeRewrite(props: { locked: boolean; busy: boolean; error: string | n
       )}
     </div>
   );
+}
+
+/** 次にやること: one clear next action for the page, at its top. */
+function NextStep(props: { view: View; sec: string; href: (k: any) => string; current: (k: Kind) => boolean }) {
+  const { view: d, sec, href } = props;
+  const card = (text: string, sub: string | null, action?: { href: string; label: string }, done = false) => (
+    <div className={`next-card ${done ? "done" : ""}`}>
+      <div className="text">
+        <span className="label">{done ? "完了" : "次にやること"}</span>
+        <strong>{text}</strong>
+        {sub && <span className="muted">{sub}</span>}
+      </div>
+      {action && (
+        <a className="button primary big" href={action.href}>
+          {action.label} →
+        </a>
+      )}
+    </div>
+  );
+  const proposed = (k: Kind) => d.versions.some((v) => v.kind === k && v.status === "proposed" && !v.stale && !v.approved);
+  if (sec === "brief") return props.current("plan") ? null : card("依頼の内容を確かめたら、企画を考えます", "依頼を変えたいときは、下の「依頼を変える」から。", { href: href("plan"), label: "企画へ" });
+  const step = (k: Kind, name: string, nextSec: string, nextLabel: string, pick: string) => {
+    if (props.current(k)) return card(`${name}が決まりました`, null, { href: href(nextSec), label: nextLabel }, true);
+    if (proposed(k)) return card(pick, `直したいときは${k === "body" ? "段落を選んで直す" : "「編集」"}、どれも違えば「${REGEN[k].button}」。`);
+    return null;
+  };
+  if (sec === "plan") return step("plan", "企画", "outline", "構成へ進む", "気に入った案の「この企画にする」を押してください");
+  if (sec === "outline") return step("outline", "構成", "body", "本文へ進む", "構成を確かめて「この構成にする」を押してください");
+  if (sec === "body") return step("body", "本文", "finish", "完成へ進む", "本文を読みながら直し、よければ「この本文にする」を押してください");
+  if (sec === "finish")
+    return d.stage === "done"
+      ? card("記事は完成しています", "コピーしてブログに貼れます。あとから直したら、もう一度「完成にする」を押します。", undefined, true)
+      : card("タイトルを確かめて「完成にする」を押してください", "完成にすると、直した内容があなたの好みの学習に使われます。");
+  return null;
 }

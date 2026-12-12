@@ -52,7 +52,10 @@ function App() {
   return (
     <>
       <header>
-        <strong>Blog Writer</strong>
+        <a href="#/" className="brand">
+          <img src="/favicon.svg" alt="" />
+          Blog Writer
+        </a>
         <nav>
           {tab("/", "下書き")}
           {tab("/new", "新しい下書き")}

@@ -9,16 +9,15 @@ export function NewDraft() {
   return (
     <>
       <h1>新しい下書き</h1>
-      <p className="muted">
-        今有効な学習成果物で始め、この下書きは最後までその版を使います。次に、企画 → 構成 → 本文の順に、1 段階ずつ確かめながら進めます。
-      </p>
+      <p className="lead">何を書くかを伝えます。テーマだけでも始められます。このあと、企画 → 構成 → 本文の順に、AI の案を確かめながら 1 段階ずつ進めます。</p>
+      <div className="card">
       <BriefForm
         picks={chosen}
         onPicks={(p) => {
           picks.set(p);
           setChosen(p);
         }}
-        submit="下書きを作る"
+        submit="下書きを作って企画へ進む"
         busy={act.busy}
         onSubmit={(v) =>
           act.run(async () => {
@@ -29,6 +28,7 @@ export function NewDraft() {
         }
       />
       <Err error={act.error} />
+      </div>
     </>
   );
 }

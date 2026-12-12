@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockAt, blockKey, joinBlocks, spliceBlocks, splitBlocks } from "../../../packages/writing-engine/blocks.ts";
+import { blockAt, blockKey, chapterRange, joinBlocks, spliceBlocks, splitBlocks } from "../../../packages/writing-engine/blocks.ts";
 
 describe("blocks", () => {
   it("splits at blank lines, keeps headings apart and code fences whole", () => {
@@ -18,6 +18,15 @@ describe("blocks", () => {
     expect(blockAt(md, 1)).toBe(0);
     expect(blockAt(md, md.indexOf("見出し"))).toBe(1);
     expect(blockAt(md, md.indexOf("きく"))).toBe(2);
+  });
+
+  it("takes a chapter up to the next heading of the same or a higher level", () => {
+    const b = ["前置き", "## 一", "a", "### 一の一", "b", "## 二", "c", "# 終", "d"];
+    expect(chapterRange(b, 1)).toEqual([1, 5]);
+    expect(chapterRange(b, 3)).toEqual([3, 5]);
+    expect(chapterRange(b, 5)).toEqual([5, 7]);
+    expect(chapterRange(b, 7)).toEqual([7, 9]);
+    expect(chapterRange(b, 0)).toEqual([0, 1]);
   });
 
   it("keys a block by its text", () => {

@@ -1,5 +1,5 @@
 import { createContext, useContext, useState } from "react";
-import { blockAt, joinBlocks, spliceBlocks, splitBlocks } from "../../../../packages/writing-engine/blocks.ts";
+import { blockAt, chapterRange, headingLevel, joinBlocks, spliceBlocks, splitBlocks } from "../../../../packages/writing-engine/blocks.ts";
 import { MarkdownBlock } from "../Markdown.tsx";
 import { api, ASPECTS, type Pick, picks, seenDrafts, STAGE_LABELS } from "../api.ts";
 import { Err, useAction, useApi } from "../hooks.tsx";
@@ -219,7 +219,7 @@ export function DraftPage({ id }: { id: string }) {
         ready={current("outline") ? null : "構成を承認すると書けます。"}
         onView={apply}
         render={(c: { markdown: string }, vid: string) => (
-          <BodyView draftId={id} vid={vid} markdown={c.markdown} locked={d.versions.find((v) => v.id === vid)?.locked_blocks ?? []} revision={d.versions.find((v) => v.id === vid)?.revision ?? null} parent={d.versions.find((v) => v.id === d.versions.find((x) => x.id === vid)?.parent_id)?.content.markdown ?? null} onView={apply} />
+          <BodyView draftId={id} vid={vid} markdown={c.markdown} locked={d.versions.find((v) => v.id === vid)?.locked_blocks ?? []} revision={d.versions.find((v) => v.id === vid)?.revision ?? null} parent={d.versions.find((v) => v.id === d.versions.find((x) => x.id === vid)?.parent_id)?.content.markdown ?? null} parentId={d.versions.find((x) => x.id === vid)?.parent_id ?? null} approved={d.approved.body === vid} onView={apply} />
         )}
         Editor={BodyEditor}
       />
@@ -639,8 +639,14 @@ function BodyView(props: {
   revision: Revision | null;
   locked: number[];
   parent: string | null;
+  parentId: string | null;
+  approved: boolean;
   onView: (v: View) => void;
 }) {
+  const undoAct = useAction();
+  // re-instruct: the same range of the version it came from, with another instruction
+  const [redo, setRedo] = useState<string | null>(null);
+  const redoAct = useAction();
   const isLocked = (i: number) => props.locked.includes(i);
   const lockAct = useAction();
   const toggleLock = (i: number) =>
@@ -674,6 +680,13 @@ function BodyView(props: {
     if (props.locked.some((l) => l >= next[0] && l < next[1])) return setSel([i, i + 1]);
     setSel(next);
   };
+  // a chapter: a heading and the blocks up to the next heading of the same or a higher level
+  const level = headingLevel;
+  const chapter = (i: number) => chapterRange(blocks, i);
+  const chapterLocked = (i: number) => {
+    const [a, b] = chapter(i);
+    return props.locked.some((l) => l >= a && l < b);
+  };
   const rev = props.revision;
   const old = rev && props.parent ? splitBlocks(props.parent).slice(rev.start, rev.end) : null;
   const newEnd = rev && props.parent ? rev.end + blocks.length - splitBlocks(props.parent).length : 0;
@@ -693,9 +706,48 @@ function BodyView(props: {
             onClick={() => checkAct.run(async () => setIssues((await api(`/drafts/${props.draftId}/versions/${props.vid}/consistency`, { body: {} })).issues))}
           >
             {checkAct.busy ? "確かめています…" : "ほかの部分との食い違いを確かめる"}
+          </button>{" "}
+          <button type="button" onClick={() => setRedo(redo === null ? rev.instruction : null)}>
+            {redo === null ? "指示を変えてやり直す" : "やり直すのをやめる"}
           </button>
         </div>
       )}
+      {rev && redo !== null && (
+        <div className="revise">
+          <strong>修正前の版の{blockRange(rev.start, rev.end)}を、別の指示で直す</strong>
+          <span className="muted">（この版はそのまま残ります。新しい版が増えるので、よいほうを承認してください）</span>
+          <textarea rows={2} value={redo} onChange={(e) => setRedo(e.target.value)} />
+          <Err error={redoAct.error} />
+          <div className="row">
+            <button
+              className="primary"
+              disabled={redoAct.busy || !redo.trim() || redo.trim() === rev.instruction.trim()}
+              onClick={() =>
+                redoAct.run(async () => {
+                  const r = await api(`/drafts/${props.draftId}/versions/${rev.from}/revise`, { body: { start: rev.start, end: rev.end, instruction: redo } });
+                  props.onView(r.draft);
+                  setRedo(null);
+                })
+              }
+            >
+              {redoAct.busy ? "直しています…" : "この指示で直す"}
+            </button>
+          </div>
+        </div>
+      )}
+      {props.approved && props.parentId && (
+        <div className="row">
+          <button
+            type="button"
+            disabled={undoAct.busy}
+            onClick={() => undoAct.run(async () => props.onView(await api(`/drafts/${props.draftId}/versions/${props.vid}/undo`, { body: {} })))}
+            title="この版を却下して、元にした版を承認に戻します"
+          >
+            {undoAct.busy ? "戻しています…" : "↶ この変更を取り消す"}
+          </button>
+        </div>
+      )}
+      <Err error={undoAct.error} />
       <Err error={checkAct.error} />
       {issues && (
         <div className="issues">
@@ -787,6 +839,20 @@ function BodyView(props: {
             >
               ✎
             </button>
+            {level(b) > 0 && !editing && (
+              <button
+                type="button"
+                className="chapter"
+                disabled={chapterLocked(i)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSel(chapter(i));
+                }}
+                title={chapterLocked(i) ? "この章にはロックした段落があります" : "この章をまとめて選ぶ"}
+              >
+                章
+              </button>
+            )}
             {editing?.i === i ? (
               <div className="block-edit" onClick={(e) => e.stopPropagation()}>
                 <textarea

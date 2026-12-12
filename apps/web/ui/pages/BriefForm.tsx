@@ -119,7 +119,7 @@ export function BriefForm(props: {
         <input type="checkbox" checked={useProfile} onChange={(e) => setUseProfile(e.target.checked)} />
         文体プロファイルを使う（あなたの書き方を学んだもの。外すと普通の AI の文章になります）
       </label>
-      <label>参考にする記事（記事ライブラリで選ぶ）</label>
+      <label>参考にする記事（学習ライブラリで選ぶ）</label>
       {!props.picks.length && <p className="muted">指定なし（関連する記事を自動で選びます）</p>}
       {props.picks.map((p) => (
         <div className="row" key={p.id}>

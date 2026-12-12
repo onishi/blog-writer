@@ -212,7 +212,7 @@ export function Dashboard() {
   return (
     <>
       <div className="page-head">
-        <h1>下書き</h1>
+        <h1>記事一覧</h1>
         <a className="button primary big" href="#/new">
           ＋ 新しい下書き
         </a>

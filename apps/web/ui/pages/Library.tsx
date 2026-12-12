@@ -41,7 +41,7 @@ export function Library() {
 
   return (
     <>
-      <h1>記事ライブラリ</h1>
+      <h1>学習ライブラリ</h1>
       <form
         className="row"
         onSubmit={(e) => {

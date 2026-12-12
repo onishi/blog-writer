@@ -64,6 +64,8 @@ export interface Brief {
   audience: string;
   key_points: string[];
   target_length: number;
+  /** 下書き・メモ: the author's partial draft or notes (writing service only; the stage prompts use it). */
+  memo?: string;
 }
 
 export interface Article {

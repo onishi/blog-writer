@@ -8,6 +8,7 @@ export interface BriefValue {
   purpose: string;
   audience: string;
   target_length: number;
+  memo?: string;
   options: { use_profile: boolean; mode: number | null; pinned: [string, string[]][]; years?: [number, number] | null };
 }
 
@@ -27,6 +28,7 @@ export function BriefForm(props: {
   const [purpose, setPurpose] = useState(i.purpose && i.purpose !== "（指定なし）" ? i.purpose : "");
   const [audience, setAudience] = useState(i.audience && i.audience !== "（指定なし）" ? i.audience : "");
   const [length, setLength] = useState(i.target_length ?? 1500);
+  const [memo, setMemo] = useState(i.memo ?? "");
   const [useProfile, setUseProfile] = useState(i.options?.use_profile ?? true);
   const [mode, setMode] = useState<number | null>(i.options?.mode ?? null);
   const [from, setFrom] = useState(i.options?.years ? String(i.options.years[0]) : "");
@@ -44,6 +46,7 @@ export function BriefForm(props: {
           purpose,
           audience,
           target_length: Number(length),
+          memo,
           options: { use_profile: useProfile, mode: useProfile ? mode : null, pinned: props.picks.map((p) => [p.id, p.aspects]), years },
         });
       }}
@@ -52,6 +55,7 @@ export function BriefForm(props: {
       <input value={theme} onChange={(e) => setTheme(e.target.value)} required />
       <label>盛り込む事実・体験・箇条書き（1 行に 1 つ、この順に）。ここにない事実は書かせません</label>
       <textarea rows={5} value={points} onChange={(e) => setPoints(e.target.value)} />
+      <MemoField value={memo} onChange={setMemo} />
       <div className="grid">
         <div>
           <label>目的</label>
@@ -124,5 +128,21 @@ export function BriefForm(props: {
         </button>
       </p>
     </form>
+  );
+}
+
+/** 下書き・メモ: a partial draft or notes of what to write; plan, outline and body follow it. */
+export function MemoField({ value, onChange, rows = 6 }: { value: string; onChange: (v: string) => void; rows?: number }) {
+  return (
+    <>
+      <label>下書き・メモ（任意）。途中まで書いた下書きや、こういうことを書こうというメモ。企画・構成・本文がこれに沿います</label>
+      <textarea
+        rows={rows}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={"例：\n書き出しは「Mac を買ったらまずやること」から。\nDock は左、トラックパッドはタップでクリック。\n最後に、毎回同じ設定をしているので自分用のメモとして残す、と締める。"}
+      />
+      <p className="muted counter">{[...value].length.toLocaleString()} 字（20,000 字まで）。メモにある事実は、依頼にある事実として本文に使われます。</p>
+    </>
   );
 }

@@ -50,7 +50,10 @@ export interface BriefInput {
   purpose?: string;
   audience?: string;
   target_length?: number;
+  memo?: string;
 }
+
+export const MAX_MEMO = 20000;
 
 export interface Options {
   use_profile: boolean;
@@ -145,8 +148,12 @@ export function checkBrief(b: BriefInput): Brief {
   }
   const length = b.target_length ?? 1500;
   if (!Number.isInteger(length) || length < 200 || length > 20000) throw new RegistryError("target_length must be 200-20000", 400);
+  if (b.memo !== undefined && typeof b.memo !== "string") throw new RegistryError("memo must be a string", 400);
+  const memo = (b.memo ?? "").trim();
+  if ([...memo].length > MAX_MEMO) throw new RegistryError(`memo is at most ${MAX_MEMO} characters`, 400);
   try {
-    return makeBrief(b.theme, b.key_points ?? [], b.purpose ?? "", b.audience ?? "", length);
+    const brief = makeBrief(b.theme, b.key_points ?? [], b.purpose ?? "", b.audience ?? "", length);
+    return memo ? { ...brief, memo } : brief;
   } catch (e) {
     throw new RegistryError((e as Error).message, 400);
   }

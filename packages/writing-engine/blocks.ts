@@ -37,6 +37,18 @@ export function spliceBlocks(blocks: string[], start: number, end: number, repla
 }
 
 /** The block a position in the markdown (code points) falls in. */
+/** The heading level of a block, 0 when it is not a heading. */
+export const headingLevel = (block: string) => /^(#{1,6})\s/.exec(block)?.[1].length ?? 0;
+
+/** A chapter: the heading at i and the blocks up to the next heading of the same or a higher level. */
+export function chapterRange(blocks: string[], i: number): [number, number] {
+  const level = headingLevel(blocks[i] ?? "");
+  if (!level) return [i, i + 1];
+  let end = i + 1;
+  while (end < blocks.length && !(headingLevel(blocks[end]) && headingLevel(blocks[end]) <= level)) end++;
+  return [i, end];
+}
+
 export function blockAt(markdown: string, at: number): number {
   const before = [...markdown].slice(0, at).join("");
   return Math.max(0, splitBlocks(before + "\u0000").length - 1);

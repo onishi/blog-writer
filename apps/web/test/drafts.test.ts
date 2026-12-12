@@ -314,6 +314,24 @@ describe("partial revision", () => {
     expect((await post(`/drafts/${id}/versions/${vid}/consistency`, { start: 2, end: 3 })).body.issues[0].block).toBe(0);
   });
 
+  it("undoes an approved change: the version it came from is approved again, the change rejected", async () => {
+    const { id, vid } = await withBody();
+    await post(`/drafts/${id}/versions/${vid}/approve`);
+    const r = await post(`/drafts/${id}/versions/${vid}/revise`, { start: 4, end: 5, instruction: "短く" });
+    const nv = r.body.version_id;
+    // only the approved version can be undone
+    expect((await post(`/drafts/${id}/versions/${nv}/undo`)).status).toBe(409);
+    await post(`/drafts/${id}/versions/${nv}/approve`);
+    const u = await post(`/drafts/${id}/versions/${nv}/undo`);
+    expect(u.status).toBe(200);
+    expect(u.body.approved.body).toBe(vid);
+    expect(u.body.versions.find((v: any) => v.id === nv).status).toBe("rejected");
+    // a generated body was not made from another version
+    const gen = u.body.versions.find((v: any) => v.kind === "body" && !v.parent_id);
+    await post(`/drafts/${id}/versions/${gen.id}/approve`);
+    expect((await post(`/drafts/${id}/versions/${gen.id}/undo`)).status).toBe(409);
+  });
+
   it("checks the range, the instruction and the kind", async () => {
     const { id, vid } = await withBody();
     for (const b of [{ start: 3, end: 3, instruction: "x" }, { start: -1, end: 1, instruction: "x" }, { start: 0, end: 99, instruction: "x" }, { start: 0, end: 1, instruction: " " }]) {

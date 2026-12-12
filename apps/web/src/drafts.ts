@@ -618,6 +618,31 @@ export async function reject(env: Env, id: string, vid: string, actor: string | 
   return view(env, id);
 }
 
+/**
+ * Undo a change (Phase 6): the version it was made from becomes the approved one again, and this
+ * one is rejected, so it counts as a change not kept. Only for the approved version, made by a
+ * partial revision or an edit of another version.
+ */
+export async function undo(env: Env, id: string, vid: string, actor: string | null) {
+  const d = await row(env, id);
+  const v = await version(env, id, vid);
+  const col = APPROVED[v.kind];
+  if (d[col] !== vid) throw new RegistryError(`${vid} is not the approved ${v.kind}`, 409);
+  if (!v.parent_id) throw new RegistryError(`${vid} was not made from another version`, 409);
+  const p = await version(env, id, v.parent_id);
+  if (p.status === "rejected") throw new RegistryError(`${p.id} was rejected`, 409);
+  const byId = new Map((await versions(env, id)).map((x) => [x.id, x]));
+  const why = staleness(d, byId, p);
+  if (why) throw new RegistryError(`${p.id} is stale (${STALE_TEXT[why]})`, 409);
+  const res = await env.DB.batch([
+    env.DB.prepare(`UPDATE drafts SET ${col} = ?, updated_at = ? WHERE id = ? AND brief_rev = ? AND ${col} = ?`).bind(p.id, now(), id, d.brief_rev, vid),
+    env.DB.prepare("UPDATE draft_versions SET status = 'rejected' WHERE id = ?").bind(vid),
+    event(env, id, "undo", vid, actor, p.id),
+  ]);
+  if (!res[0].meta.changes) throw new RegistryError("the draft changed meanwhile; reload and try again");
+  return view(env, id);
+}
+
 /** Delete a draft and everything made for it (SPEC §6: a way to delete personal data). */
 export async function remove(env: Env, id: string) {
   await row(env, id);

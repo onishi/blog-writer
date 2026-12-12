@@ -108,3 +108,19 @@ td, th { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: lef
 .memo pre { border-left: 3px solid var(--line); padding-left: 10px; margin: 6px 0; }
 .counter { margin: 2px 0 0; text-align: right; }
 .whole { margin: 4px 0 8px; }
+.card-head { gap: 6px; margin-bottom: 6px; }
+.card-head .spacer { flex: 1; }
+.card-head button.link { margin-left: 0; }
+.guide { margin: 8px 0 12px; padding: 8px 14px; border: 1px solid #c9d6f5; background: #f4f7ff; border-radius: 8px; font-size: 0.92em; }
+.guide ul { margin: 4px 0 0; padding-left: 1.2em; }
+.guide li { margin: 2px 0; }
+.regen-link { margin: 4px 0 8px; }
+button.link-inline { border: none; padding: 0; color: var(--accent); background: none; font-size: inherit; }
+.article.blocks { max-height: none; overflow: visible; }
+.blocks .block .pen { opacity: 0.25; }
+.revise.floating { position: sticky; bottom: 0; z-index: 3; box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.12); }
+@media (prefers-color-scheme: dark) {
+  .guide { background: #1f2533; border-color: #34405c; }
+  .revise, .revise.floating { background: #1f2533; }
+}
+.card > .card-head { position: sticky; top: 45px; z-index: 1; background: var(--bg); padding: 4px 0; }

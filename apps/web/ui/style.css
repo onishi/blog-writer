@@ -103,3 +103,7 @@ td, th { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: lef
 .blocks .block:hover .chapter { opacity: 0.8; }
 .blocks .block .chapter:disabled { opacity: 0.3; cursor: default; }
 .option { display: flex; gap: 6px; align-items: center; color: inherit; font-size: 1em; margin: 6px 0; }
+.memo summary { cursor: pointer; color: var(--accent); }
+.memo pre, .memo-panel textarea { white-space: pre-wrap; font: inherit; }
+.memo pre { border-left: 3px solid var(--line); padding-left: 10px; margin: 6px 0; }
+.counter { margin: 2px 0 0; text-align: right; }

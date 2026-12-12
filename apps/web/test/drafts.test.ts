@@ -564,3 +564,31 @@ describe("settings", () => {
     }
   });
 });
+
+describe("下書き・メモ", () => {
+  it("keeps a memo in the brief, uses it in every stage, and counts its facts as the brief's", async () => {
+    const memo = "書き出しだけ書いた。\n\n整骨院に週に三度通った話を入れたい。";
+    const d = (await post("/drafts", { ...brief, memo: `  ${memo}\n` })).body;
+    expect(d.brief.memo).toBe(memo);
+    const g = await post(`/drafts/${d.id}/plan/generate`);
+    const [p] = g.body.version_ids;
+    await post(`/drafts/${d.id}/versions/${p}/approve`);
+    const [o] = (await post(`/drafts/${d.id}/outline/generate`)).body.version_ids;
+    await post(`/drafts/${d.id}/versions/${o}/approve`);
+    const [b] = (await post(`/drafts/${d.id}/body/generate`)).body.version_ids;
+    const v = (await json(`/drafts/${d.id}`)).body;
+    expect(v.generations.map((x: any) => x.prompt_version.includes("+memo-1"))).toEqual([true, true, true]);
+    const e = await post(`/drafts/${d.id}/versions/${b}/edit`, { content: { markdown: "整骨院に週に三度通った。\n" } });
+    const facts = (await json(`/drafts/${d.id}/versions/${e.body.version_id}/facts`)).body.facts;
+    expect(Object.fromEntries(facts.map((f: any) => [f.text, f.source]))).toMatchObject({ 整骨院: "brief", 週に三度: "brief" });
+  });
+
+  it("leaves prompts without a memo as they were, and refuses a bad memo", async () => {
+    const d = (await post("/drafts", { ...brief, memo: "   " })).body;
+    expect(d.brief).not.toHaveProperty("memo");
+    await post(`/drafts/${d.id}/plan/generate`);
+    expect((await json(`/drafts/${d.id}`)).body.generations[0].prompt_version).not.toContain("memo");
+    expect((await post("/drafts", { ...brief, memo: 3 })).status).toBe(400);
+    expect((await post("/drafts", { ...brief, memo: "あ".repeat(20001) })).status).toBe(400);
+  });
+});

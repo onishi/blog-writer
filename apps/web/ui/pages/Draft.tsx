@@ -5,7 +5,7 @@ import { MarkdownBlock } from "../Markdown.tsx";
 import { api, ASPECTS, type Pick, picks, seenDrafts, STAGE_LABELS } from "../api.ts";
 import { Err, useAction, useApi } from "../hooks.tsx";
 import { type Format, FORMATS, useSettings } from "../settings.tsx";
-import { BriefForm, type BriefValue } from "./BriefForm.tsx";
+import { BriefForm, type BriefValue, MemoField } from "./BriefForm.tsx";
 
 type Kind = "plan" | "outline" | "body";
 interface Plan {
@@ -212,6 +212,12 @@ export function DraftPage({ id, section }: { id: string; section?: string }) {
             {d.options.use_profile ? "あり" : "なし"} ／ 参考記事の年代：
             {d.options.years ? `${d.options.years[0]}〜${d.options.years[1]} 年` : "全期間"}
           </p>
+          {d.brief.memo && (
+            <details className="memo">
+              <summary>下書き・メモ（{[...d.brief.memo].length.toLocaleString()} 字）</summary>
+              <pre>{d.brief.memo}</pre>
+            </details>
+          )}
           <button onClick={() => setEditingBrief(true)}>依頼を変える</button>
         </>
       )}
@@ -242,6 +248,7 @@ export function DraftPage({ id, section }: { id: string; section?: string }) {
 
       {sec === "plan" && (
       <>
+      <MemoPanel view={d} onView={apply} onSaved={research.reload} />
       <Stage
         draftId={id}
         kind="plan"
@@ -1191,5 +1198,49 @@ function FormatToggle({ format, onChange }: { format: Format; onChange: (f: Form
         </button>
       ))}
     </span>
+  );
+}
+
+/** The memo, on the plan page: changing it changes the brief, so what was made before goes stale. */
+function MemoPanel({ view, onView, onSaved }: { view: View; onView: (v: View) => void; onSaved: () => void }) {
+  const saved = view.brief.memo ?? "";
+  const [memo, setMemo] = useState(saved);
+  const [open, setOpen] = useState(!view.versions.length || !!saved);
+  const act = useAction();
+  const made = view.versions.some((v) => !v.stale);
+  if (!open) {
+    return (
+      <p>
+        <button type="button" onClick={() => setOpen(true)}>
+          ＋ 下書き・メモを書く
+        </button>
+      </p>
+    );
+  }
+  return (
+    <section className="card memo-panel">
+      <MemoField value={memo} onChange={setMemo} rows={8} />
+      <Err error={act.error} />
+      <div className="row">
+        <button
+          className="primary"
+          disabled={act.busy || memo.trim() === saved.trim()}
+          onClick={() =>
+            act.run(async () => {
+              onView(await api(`/drafts/${view.id}/brief`, { method: "PUT", body: { ...view.brief, memo, options: view.options } }));
+              onSaved();
+            })
+          }
+        >
+          {act.busy ? "保存しています…" : "メモを保存"}
+        </button>
+        {memo.trim() !== saved.trim() && (
+          <button type="button" onClick={() => setMemo(saved)}>
+            元に戻す
+          </button>
+        )}
+        <span className="muted">{made ? "保存すると依頼が変わり、今までの企画・構成・本文は「古い」になります（消えません）。" : "保存してから「出す」を押すと、メモに沿った企画を出します。"}</span>
+      </div>
+    </section>
   );
 }

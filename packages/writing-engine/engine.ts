@@ -73,6 +73,7 @@ export interface Article {
   title: string;
   published_at: string | null;
   text: string;
+  url?: string | null;
 }
 
 export interface Rule {

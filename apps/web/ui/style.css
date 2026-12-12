@@ -289,3 +289,5 @@ button.on-toggle { background: var(--accent-soft); border-color: var(--accent-li
 .diff ins, .d-legend ins { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); text-decoration: none; border-radius: 3px; padding: 0 1px; font-weight: 600; }
 .d-fold { color: var(--muted); font-size: 0.85em; text-align: center; padding: 4px; margin: 4px 0; border-top: 1px dashed var(--line); border-bottom: 1px dashed var(--line); }
 .d-legend { font-size: 0.82em; display: inline-flex; gap: 6px; }
+.links-check { margin-top: 10px; padding-top: 8px; border-top: 1px dashed color-mix(in srgb, var(--warn) 30%, transparent); }
+.links-check code { overflow-wrap: anywhere; }

@@ -16,7 +16,7 @@ import { type Brief, makeBrief, type PromptOptions } from "../../../packages/wri
 import { blockKey, joinBlocks, spliceBlocks, splitBlocks } from "../../../packages/writing-engine/blocks.ts";
 import { LENGTH_ORDER, breakdown, draftMetrics, lengthBand } from "./metrics.ts";
 import * as sync from "./sync.ts";
-import { checkFacts, FACTS_VERSION } from "../../../packages/writing-engine/facts.ts";
+import { checkFacts, checkLinks, FACTS_VERSION } from "../../../packages/writing-engine/facts.ts";
 import {
   bodyStagePrompt,
   checkBody,
@@ -553,8 +553,9 @@ export async function facts(env: Env, id: string, vid: string) {
   if (v.kind !== "body") throw new RegistryError("facts are checked in a body", 400);
   const engine = await registry.engineFor(env, d.artifact_id);
   const brief = JSON.parse(d.brief) as Brief;
-  const found = checkFacts((JSON.parse(v.content) as { markdown: string }).markdown, brief, engine.corpus, engine.common);
-  return { version: FACTS_VERSION, artifact_id: engine.artifactId, facts: found };
+  const markdown = (JSON.parse(v.content) as { markdown: string }).markdown;
+  const found = checkFacts(markdown, brief, engine.corpus, engine.common);
+  return { version: FACTS_VERSION, artifact_id: engine.artifactId, facts: found, links: checkLinks(markdown, engine.corpus) };
 }
 
 /** The author's edit: a new version made from `vid`, for the current brief. */

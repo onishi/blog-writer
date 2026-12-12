@@ -73,7 +73,7 @@ describe("drafts", () => {
     // every call recorded with the artifact, prompt version and references
     const gens = done.body.generations;
     expect(gens.map((g: any) => g.kind)).toEqual(["plan", "outline", "body"]);
-    expect(gens.map((g: any) => g.prompt_version)).toEqual(["plan-1+render-3", "outline-1+render-3", "body-3+render-3"]);
+    expect(gens.map((g: any) => g.prompt_version)).toEqual(["plan-1+render-3", "outline-1+render-3", "body-3+links-1+render-3"]);
     expect(gens.every((g: any) => g.artifact_id === A.id && g.refs.length > 0 && g.input_hash.length === 64)).toBe(true);
   });
 
@@ -275,7 +275,7 @@ describe("partial revision", () => {
     after.forEach((b: string, i: number) => (i === 4 ? expect(b).not.toBe(before[i]) : expect(b).toBe(before[i])));
     expect(after[4]).toContain("半分に短くする");
     const g = r.body.draft.generations.at(-1);
-    expect(g).toMatchObject({ kind: "revise", prompt_version: "revise-1+render-3" });
+    expect(g).toMatchObject({ kind: "revise", prompt_version: "revise-1+links-1+render-3" });
     // the version it came from is kept as it was
     expect(before[4]).toBe("桜の段落。\n長めに続く。");
   });

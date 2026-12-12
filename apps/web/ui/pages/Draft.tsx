@@ -1,5 +1,6 @@
 import { createContext, useContext, useState } from "react";
 import { blockAt, chapterRange, headingLevel, joinBlocks, spliceBlocks, splitBlocks } from "../../../../packages/writing-engine/blocks.ts";
+import { toHatena } from "../../../../packages/writing-engine/hatena.ts";
 import { MarkdownBlock } from "../Markdown.tsx";
 import { api, ASPECTS, type Pick, picks, seenDrafts, STAGE_LABELS } from "../api.ts";
 import { Err, useAction, useApi } from "../hooks.tsx";
@@ -658,7 +659,8 @@ function BodyView(props: {
   const [sel, setSel] = useState<[number, number] | null>(null);
   const [instruction, setInstruction] = useState("");
   const [compare, setCompare] = useState(false);
-  const [raw, setRaw] = useState(false);
+  const [show, setShow] = useState<"preview" | Format>("preview");
+  const raw = show === "markdown";
   const checkAct = useAction();
   const [issues, setIssues] = useState<Issue[] | null>(null);
   // direct editing of one block: saving makes a new version (an edit) from this one
@@ -800,13 +802,18 @@ function BodyView(props: {
         </div>
       )}
       <div className="row view-toggle">
-        <button type="button" className={raw ? "" : "on"} onClick={() => setRaw(false)}>
-          プレビュー
-        </button>
-        <button type="button" className={raw ? "on" : ""} onClick={() => setRaw(true)}>
-          Markdown
-        </button>
+        {(["preview", "markdown", "hatena"] as const).map((k) => (
+          <button key={k} type="button" className={show === k ? "on" : ""} onClick={() => setShow(k)}>
+            {k === "preview" ? "プレビュー" : FORMATS[k]}
+          </button>
+        ))}
       </div>
+      {show === "hatena" ? (
+        <>
+          <p className="muted">はてなブログの「はてな記法モード」に貼る形です。段落を選んで直すときは、プレビューか Markdown に戻してください。</p>
+          <pre className="article">{toHatena(props.markdown)}</pre>
+        </>
+      ) : (
       <div className={`article blocks ${raw ? "" : "preview"}`}>
         {blocks.map((b, i) => (
           <div
@@ -884,6 +891,7 @@ function BodyView(props: {
           </div>
         ))}
       </div>
+      )}
       <Err error={lockAct.error} />
       <Facts
         draftId={props.draftId}
@@ -932,6 +940,9 @@ function Finish({ view, onView }: { view: View; onView: (v: View) => void }) {
   const [copied, setCopied] = useState(false);
   const body = view.versions.find((v) => v.id === view.approved.body);
   const markdown: string = body?.content.markdown ?? "";
+  const [format, setFormat] = useFormat();
+  const text = format === "hatena" ? toHatena(markdown) : markdown;
+  const label = FORMATS[format];
   const save = (name: string, text: string, type: string) => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([text], { type }));
@@ -951,6 +962,10 @@ function Finish({ view, onView }: { view: View; onView: (v: View) => void }) {
       </p>
       <Err error={act.error} />
       <div className="row">
+        <span className="muted">書き出す形式</span>
+        <FormatToggle format={format} onChange={setFormat} />
+      </div>
+      <div className="row">
         {!done && (
           <button className="primary" disabled={act.busy} onClick={() => act.run(async () => onView(await api(`/drafts/${view.id}/complete`, { body: {} })))}>
             完成にする
@@ -959,15 +974,17 @@ function Finish({ view, onView }: { view: View; onView: (v: View) => void }) {
         <button
           onClick={() =>
             act.run(async () => {
-              await navigator.clipboard.writeText(markdown);
+              await navigator.clipboard.writeText(text);
               setCopied(true);
               setTimeout(() => setCopied(false), 1500);
             })
           }
         >
-          {copied ? "コピーしました" : "Markdown をコピー"}
+          {copied ? "コピーしました" : `${label}でコピー`}
         </button>
-        <button onClick={() => save(`${(view.title ?? view.brief.theme).slice(0, 40) || "article"}.md`, markdown, "text/markdown")}>Markdown をダウンロード</button>
+        <button onClick={() => save(`${(view.title ?? view.brief.theme).slice(0, 40) || "article"}.${format === "hatena" ? "txt" : "md"}`, text, format === "hatena" ? "text/plain" : "text/markdown")}>
+          {label}でダウンロード
+        </button>
         {done && (
           <button disabled={act.busy} onClick={() => act.run(async () => onView(await api(`/drafts/${view.id}/uncomplete`, { body: {} })))}>
             完成を取り消す
@@ -1058,5 +1075,34 @@ function TitleEditor({ view, onView }: { view: View; onView: (v: View) => void }
       )}
       <Err error={act.error} />
     </div>
+  );
+}
+
+// -- the format a body is copied in: Markdown or はてな記法, remembered on this browser ----
+
+type Format = "markdown" | "hatena";
+const FORMATS: Record<Format, string> = { markdown: "Markdown", hatena: "はてな記法" };
+const FORMAT_KEY = "blog-writer:format";
+
+function useFormat(): [Format, (f: Format) => void] {
+  const [f, setF] = useState<Format>(() => (localStorage.getItem(FORMAT_KEY) === "hatena" ? "hatena" : "markdown"));
+  return [
+    f,
+    (x) => {
+      localStorage.setItem(FORMAT_KEY, x);
+      setF(x);
+    },
+  ];
+}
+
+function FormatToggle({ format, onChange }: { format: Format; onChange: (f: Format) => void }) {
+  return (
+    <span className="row view-toggle">
+      {(Object.keys(FORMATS) as Format[]).map((k) => (
+        <button key={k} type="button" className={format === k ? "on" : ""} onClick={() => onChange(k)}>
+          {FORMATS[k]}
+        </button>
+      ))}
+    </span>
   );
 }

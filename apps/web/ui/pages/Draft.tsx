@@ -1,5 +1,6 @@
 import { createContext, useContext, useState } from "react";
 import { blockAt, chapterRange, headingLevel, joinBlocks, spliceBlocks, splitBlocks } from "../../../../packages/writing-engine/blocks.ts";
+import { type BlockOp, diffBlocks } from "../../../../packages/writing-engine/diff.ts";
 import { toHatena } from "../../../../packages/writing-engine/hatena.ts";
 import { MarkdownBlock } from "../Markdown.tsx";
 import { api, ASPECTS, type Pick, picks, seenDrafts, STAGE_LABELS } from "../api.ts";
@@ -912,28 +913,53 @@ function BodyView(props: {
     return props.locked.some((l) => l >= a && l < b);
   };
   const rev = props.revision;
-  const old = rev && props.parent ? splitBlocks(props.parent).slice(rev.start, rev.end) : null;
   const newEnd = rev && props.parent ? rev.end + blocks.length - splitBlocks(props.parent).length : 0;
   return (
     <>
-      {rev && (
-        <div className="muted">
-          {blockRange(rev.start, rev.end)}を「{rev.instruction}」で直した版{" "}
-          {old && (
-            <button type="button" onClick={() => setCompare(!compare)}>
-              {compare ? "比べるのをやめる" : "修正前と比べる"}
-            </button>
-          )}{" "}
-          <button
-            type="button"
-            disabled={checkAct.busy}
-            onClick={() => checkAct.run(async () => setIssues((await api(`/drafts/${props.draftId}/versions/${props.vid}/consistency`, { body: {} })).issues))}
-          >
-            {checkAct.busy ? "確かめています…" : "ほかの部分との食い違いを確かめる"}
-          </button>{" "}
-          <button type="button" onClick={() => setRedo(redo === null ? rev.instruction : null)}>
-            {redo === null ? "指示を変えてやり直す" : "やり直すのをやめる"}
-          </button>
+      {(rev || props.parent) && (
+        <div className="rev-head">
+          <div className="rev-what">
+            {rev ? (
+              <>
+                <span className="badge">{rev.end - rev.start === splitBlocks(props.parent ?? "").length ? "全体" : blockRange(rev.start, rev.end)}</span>
+                <span>「{rev.instruction}」で直した版</span>
+              </>
+            ) : (
+              <span className="muted">前の版を直接編集した版</span>
+            )}
+          </div>
+          <div className="row">
+            {props.parent && (
+              <button type="button" className={compare ? "on-toggle" : ""} onClick={() => setCompare(!compare)}>
+                {compare ? "違いを閉じる" : "前の版との違いを見る"}
+              </button>
+            )}
+            {rev && (
+              <button type="button" onClick={() => setRedo(redo === null ? rev.instruction : null)}>
+                {redo === null ? "指示を変えてやり直す" : "やり直すのをやめる"}
+              </button>
+            )}
+            {rev && (
+              <button
+                type="button"
+                disabled={checkAct.busy}
+                onClick={() => checkAct.run(async () => setIssues((await api(`/drafts/${props.draftId}/versions/${props.vid}/consistency`, { body: {} })).issues))}
+              >
+                {checkAct.busy ? "確かめています…" : "ほかの部分との食い違いを確かめる"}
+              </button>
+            )}
+            {props.approved && props.parentId && (
+              <button
+                type="button"
+                className="ghost"
+                disabled={undoAct.busy}
+                onClick={() => undoAct.run(async () => props.onView(await api(`/drafts/${props.draftId}/versions/${props.vid}/undo`, { body: {} })))}
+                title="この版を却下して、元にした版を採用に戻します"
+              >
+                {undoAct.busy ? "戻しています…" : "↶ この変更を取り消す"}
+              </button>
+            )}
+          </div>
         </div>
       )}
       {rev && redo !== null && (
@@ -957,18 +983,6 @@ function BodyView(props: {
               {redoAct.busy ? "直しています…" : "この指示で直す"}
             </button>
           </div>
-        </div>
-      )}
-      {props.approved && props.parentId && (
-        <div className="row">
-          <button
-            type="button"
-            disabled={undoAct.busy}
-            onClick={() => undoAct.run(async () => props.onView(await api(`/drafts/${props.draftId}/versions/${props.vid}/undo`, { body: {} })))}
-            title="この版を却下して、元にした版を承認に戻します"
-          >
-            {undoAct.busy ? "戻しています…" : "↶ この変更を取り消す"}
-          </button>
         </div>
       )}
       <Err error={undoAct.error} />
@@ -1007,22 +1021,7 @@ function BodyView(props: {
           )}
         </div>
       )}
-      {compare && old && (
-        <div className="compare">
-          <div>
-            <strong>修正前</strong>
-            {old.map((b, i) => (
-              <p key={i} className="del">{b}</p>
-            ))}
-          </div>
-          <div>
-            <strong>修正後</strong>
-            {blocks.slice(rev!.start, newEnd).map((b, i) => (
-              <p key={i} className="ins">{b}</p>
-            ))}
-          </div>
-        </div>
-      )}
+      {compare && props.parent && <Diff before={props.parent} after={props.markdown} />}
       <div className="toolbar">
         <button type="button" onClick={() => setWholeOpen(!wholeOpen)} title="書いてある内容と話の順番はそのままで、文体や形式（箇条書き・です・ます調など）だけを変えます">
           ✨ 全体の書き方を変える
@@ -1491,5 +1490,64 @@ function ArticleReader(props: { title: string; markdown: string; hatena?: { head
         <pre className="article">{show === "hatena" ? toHatena(props.markdown, props.hatena) : props.markdown}</pre>
       )}
     </section>
+  );
+}
+
+/** What changed from the version before: changed paragraphs with the changed words marked;
+ * unchanged paragraphs fold into a line unless asked for. */
+function Diff({ before, after }: { before: string; after: string }) {
+  const [all, setAll] = useState(false);
+  const ops = diffBlocks(splitBlocks(before), splitBlocks(after));
+  const changed = ops.filter((o) => o.t !== "eq").length;
+  const out: React.ReactNode[] = [];
+  let run: string[] = [];
+  const flush = (key: string) => {
+    if (!run.length) return;
+    if (all) run.forEach((t, i) => out.push(<div key={`${key}-${i}`} className="d-block d-eq">{t}</div>));
+    else out.push(<div key={key} className="d-fold">⋯ 変わっていない段落 {run.length} 個</div>);
+    run = [];
+  };
+  ops.forEach((o: BlockOp, i) => {
+    if (o.t === "eq") return void run.push(o.text);
+    flush(`f${i}`);
+    if (o.t === "change") {
+      out.push(
+        <div key={i} className="d-block d-change">
+          <span className="d-mark">変更</span>
+          {o.segs.map((g, k) => (g.t === "eq" ? <span key={k}>{g.v}</span> : g.t === "del" ? <del key={k}>{g.v}</del> : <ins key={k}>{g.v}</ins>))}
+        </div>,
+      );
+    } else if (o.t === "ins") {
+      out.push(
+        <div key={i} className="d-block d-ins">
+          <span className="d-mark">追加</span>
+          {o.text}
+        </div>,
+      );
+    } else {
+      out.push(
+        <div key={i} className="d-block d-del">
+          <span className="d-mark">削除</span>
+          <del>{o.text}</del>
+        </div>,
+      );
+    }
+  });
+  flush("end");
+  return (
+    <div className="diff">
+      <div className="toolbar">
+        <strong>前の版との違い</strong>
+        <span className="muted">{changed ? `${ops.length} 段落のうち ${changed} か所が変わりました` : "違いはありません"}</span>
+        <span className="spacer" />
+        <span className="d-legend">
+          <del>消した文字</del> <ins>足した文字</ins>
+        </span>
+        <label className="option" style={{ margin: 0 }}>
+          <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> 変わっていない段落も表示
+        </label>
+      </div>
+      {out}
+    </div>
   );
 }

@@ -33,6 +33,7 @@ export function BriefForm(props: {
   const [mode, setMode] = useState<number | null>(i.options?.mode ?? null);
   const [from, setFrom] = useState(i.options?.years ? String(i.options.years[0]) : "");
   const [to, setTo] = useState(i.options?.years ? String(i.options.years[1]) : "");
+  const customized = !!(purpose || audience || (i.target_length && i.target_length !== 1500) || i.options?.mode != null || i.options?.years || i.options?.use_profile === false || props.picks.length);
   const years: [number, number] | null = from || to ? [Number(from || 1990), Number(to || 2100)] : null;
   const profile = useApi<{ current_era: string; clusters: { index: number; name: string }[] }>(`/profile${props.artifactId ? `?artifact_id=${props.artifactId}` : ""}`);
 
@@ -51,11 +52,20 @@ export function BriefForm(props: {
         });
       }}
     >
-      <label>テーマ（必須）</label>
-      <input value={theme} onChange={(e) => setTheme(e.target.value)} required />
-      <label>盛り込む事実・体験・箇条書き（1 行に 1 つ、この順に）。ここにない事実は書かせません</label>
-      <textarea rows={5} value={points} onChange={(e) => setPoints(e.target.value)} />
+      <label>
+        テーマ<span className="tag-required">必須</span>
+      </label>
+      <input value={theme} onChange={(e) => setTheme(e.target.value)} required placeholder="例：新しい Mac を買ったときの設定" />
+      <label>
+        盛り込む事実・体験<span className="tag-optional">任意</span>
+      </label>
+      <textarea rows={4} value={points} onChange={(e) => setPoints(e.target.value)} placeholder={"1 行に 1 つ、書きたい順に。ここ（と下のメモ）にない事実は AI に書かせません\n例：Homebrew から入れた\n例：Caps Lock を Control にした"} />
       <MemoField value={memo} onChange={setMemo} />
+      <details className="optional" open={customized}>
+        <summary>
+          詳しく指定する <span className="tag-optional">任意</span>
+          <span className="muted">目的・読者・文字数・書き方のモード・参考記事など</span>
+        </summary>
       <div className="grid">
         <div>
           <label>目的</label>
@@ -105,9 +115,9 @@ export function BriefForm(props: {
           </button>
         )}
       </div>
-      <label className="row">
+      <label className="option">
         <input type="checkbox" checked={useProfile} onChange={(e) => setUseProfile(e.target.checked)} />
-        文体プロファイルを使う
+        文体プロファイルを使う（あなたの書き方を学んだもの。外すと普通の AI の文章になります）
       </label>
       <label>参考にする記事（記事ライブラリで選ぶ）</label>
       {!props.picks.length && <p className="muted">指定なし（関連する記事を自動で選びます）</p>}
@@ -122,8 +132,9 @@ export function BriefForm(props: {
           )}
         </div>
       ))}
+      </details>
       <p>
-        <button className="primary" disabled={props.busy || !theme.trim()}>
+        <button className="primary big" disabled={props.busy || !theme.trim()}>
           {props.busy ? "処理中…" : props.submit}
         </button>
       </p>
@@ -132,10 +143,19 @@ export function BriefForm(props: {
 }
 
 /** 下書き・メモ: a partial draft or notes of what to write; plan, outline and body follow it. */
-export function MemoField({ value, onChange, rows = 6 }: { value: string; onChange: (v: string) => void; rows?: number }) {
+export function MemoField({ value, onChange, rows = 6, bare = false }: { value: string; onChange: (v: string) => void; rows?: number; bare?: boolean }) {
   return (
     <>
-      <label>下書き・メモ（任意）。途中まで書いた下書きや、こういうことを書こうというメモ。企画・構成・本文がこれに沿います</label>
+      {!bare && (
+      <>
+      <label>
+        下書き・メモ<span className="tag-optional">任意</span>
+      </label>
+      <p className="muted" style={{ margin: "0 0 6px" }}>
+        途中まで書いた下書きや、こういうことを書こうというメモ。企画・構成・本文がこれに沿います
+      </p>
+      </>
+      )}
       <textarea
         rows={rows}
         value={value}

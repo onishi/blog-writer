@@ -269,3 +269,6 @@ details.guide > summary { cursor: pointer; font-weight: 600; color: var(--fg-2);
 .list button.link { border: none; padding: 0; color: var(--accent); text-align: left; }
 .finish .row + .row { margin-top: 10px; }
 .section-note { color: var(--fg-2); margin: -4px 0 14px; }
+.reader-body { padding: 28px 36px; border: none; }
+.reader-body h1 { font-size: 1.5rem; margin: 0 0 20px; }
+.reader-block { margin-bottom: 0.9em; }

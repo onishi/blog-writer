@@ -313,7 +313,7 @@ export function DraftPage({ id, section }: { id: string; section?: string }) {
                 <b>✎</b> で段落を自分で書き換え、<b>🔒</b> で AI に変えさせたくない段落を固定します
               </li>
               <li>
-                書き方全体を変えたいとき（「箇条書きでメモっぽく」など）は<b>「記事全体を書き直す」</b>
+                内容はそのままで書き方だけ変えたいとき（「箇条書きでメモっぽく」など）は<b>「全体の書き方を変える」</b>
               </li>
               <li>
                 直した結果は新しい版として上に出ます。よい版の<b>「この本文にする」</b>を押すと、完成へ進めます
@@ -1024,8 +1024,8 @@ function BodyView(props: {
         </div>
       )}
       <div className="toolbar">
-        <button type="button" onClick={() => setWholeOpen(!wholeOpen)} title="内容はそのままで、書き方だけを指示して書き直します">
-          ✨ 記事全体を書き直す
+        <button type="button" onClick={() => setWholeOpen(!wholeOpen)} title="書いてある内容と話の順番はそのままで、文体や形式（箇条書き・です・ます調など）だけを変えます">
+          ✨ 全体の書き方を変える
         </button>
         <span className="spacer" />
         <span className="view-toggle">
@@ -1395,13 +1395,13 @@ function WholeRewrite(props: { locked: boolean; busy: boolean; error: string | n
   const setOpen = (o: boolean) => !o && props.onClose();
   return (
     <div className="revise whole">
-      <strong>記事全体を書き直す</strong>
+      <strong>全体の書き方を変える</strong>
       <span className="muted">（書いてある内容と話の順番はそのまま。直した結果は新しい版になり、この版も残ります）</span>
       {props.locked ? (
-        <p className="muted">ロックした段落があるので、全体は書き直せません。ロックを外すか、段落を選んで直してください。</p>
+        <p className="muted">ロックした段落があるので、全体の書き方は変えられません。ロックを外すか、段落を選んで直してください。</p>
       ) : (
         <>
-          <textarea rows={2} value={text} autoFocus onChange={(e) => setText(e.target.value)} placeholder="例：内容はそのままで、もっと箇条書きでメモっぽく／です・ます調に／全体を 2 割短く" />
+          <textarea rows={2} value={text} autoFocus onChange={(e) => setText(e.target.value)} placeholder="例：もっと箇条書きでメモっぽく／です・ます調に／全体を 2 割短く" />
           <Err error={props.error} />
           <div className="row">
             <button
@@ -1414,7 +1414,7 @@ function WholeRewrite(props: { locked: boolean; busy: boolean; error: string | n
                 }
               }}
             >
-              {props.busy ? "書き直しています…" : "この指示で全体を書き直す"}
+              {props.busy ? "書き方を変えています…" : "この書き方に変える"}
             </button>
             <button type="button" onClick={() => setOpen(false)}>
               やめる

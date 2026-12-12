@@ -30,7 +30,15 @@ interface Metrics {
 interface MetricsView {
   drafts: { id: string; theme: string; title: string | null; completed_at: string; learning_excluded: boolean; metrics: Metrics | null }[];
   sync: { cursor: number; pulled_at: string | null; acked_at: string | null; pending: number };
+  by: { length: Group[]; mode: Group[]; artifact: Group[] };
   active_artifact: string | null;
+}
+interface Group {
+  key: string;
+  n: number;
+  edit_distance: number | null;
+  proofread_minutes: number | null;
+  revisions_kept: number | null;
 }
 
 const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : "—");
@@ -38,7 +46,83 @@ const when = (t: string | null) => (t ? new Date(t).toLocaleString("ja-JP") : "�
 const duration = (m: number | null) => (m == null ? "—" : m < 60 ? `${m} 分` : m < 60 * 48 ? `${Math.round(m / 6) / 10} 時間` : `${Math.round(m / 144) / 10} 日`);
 
 /** Proofreading burden of finished articles, and where learning stands (Phase 7-D). */
-function Burden() {
+function Breakdown({ title, groups, name }: { title: string; groups: Group[]; name: (key: string) => string }) {
+  return (
+    <>
+      <h3>{title}</h3>
+      <table>
+        <thead>
+          <tr>
+            <th></th>
+            <th>件数</th>
+            <th>書き換えた割合（平均）</th>
+            <th>かかった時間（中央値）</th>
+            <th>部分修正の採用</th>
+          </tr>
+        </thead>
+        <tbody>
+          {groups.map((g) => (
+            <tr key={g.key}>
+              <td>{name(g.key)}</td>
+              <td>{g.n}</td>
+              <td>{g.edit_distance == null ? "—" : `${Math.round(g.edit_distance * 100)}%`}</td>
+              <td>{duration(g.proofread_minutes)}</td>
+              <td>{g.revisions_kept == null ? "—" : `${Math.round(g.revisions_kept * 100)}%`}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+/** 校正の記録: the burden of finished articles, broken down, and the sync with learning. */
+export function BurdenPage() {
+  const profile = useApi<Profile>("/profile");
+  const mode = (k: string) => (k === "auto" ? "自動で選んだ" : profile.data?.clusters.find((c) => String(c.index) === k)?.name ?? `モード ${k}`);
+  return (
+    <>
+      <h1>校正の記録</h1>
+      <Burden mode={mode} />
+    </>
+  );
+}
+
+/** 学習成果物: the artifact in use and its writing modes. */
+export function ArtifactPage() {
+  const profile = useApi<Profile>("/profile");
+  return (
+    <>
+      <h1>学習成果物</h1>
+      {profile.error?.status === 404 ? (
+        <p className="muted">有効な成果物がありません。手元で `bw deploy` と `bw remote activate` を実行してください。</p>
+      ) : (
+        <Err error={profile.error} />
+      )}
+      {profile.data && (
+        <>
+          <p>
+            {profile.data.artifact_id}
+            <span className="muted">
+              （プロファイル {profile.data.profile_id}、記事 {profile.data.articles} 件、今の時期 {profile.data.current_era}）
+            </span>
+          </p>
+          <p className="muted">新しい下書きはこの版で書きます。書きかけの下書きは、作ったときの版のままです。切り替えは手元の `bw remote activate` で行います。</p>
+          <h2>書き方のモード</h2>
+          {profile.data.clusters.map((c) => (
+            <p key={c.index}>
+              <strong>{c.name}</strong> <span className="muted">（{c.size} 記事）</span>
+              <br />
+              <span className="muted">{c.description}</span>
+            </p>
+          ))}
+        </>
+      )}
+    </>
+  );
+}
+
+function Burden({ mode }: { mode: (key: string) => string }) {
   const m = useApi<MetricsView>("/metrics");
   if (m.error) return <Err error={m.error} />;
   if (!m.data) return null;
@@ -48,7 +132,7 @@ function Burden() {
   const revs = ms.reduce((a, x) => a + x.revisions, 0);
   return (
     <>
-      <h2>校正の負担</h2>
+      <h2>完成した記事</h2>
       {!rows.length ? (
         <p className="muted">完成にした記事がまだありません。記事を「完成」にすると、ここに出ます。</p>
       ) : (
@@ -90,6 +174,11 @@ function Burden() {
               ))}
             </tbody>
           </table>
+          <h2>内訳</h2>
+          <p className="muted">完成した記事が増えると、どんな記事で直す手間がかかっているか、成果物を変えて減ったかが分かります。</p>
+          <Breakdown title="本文の長さ別" groups={m.data.by.length} name={(k) => k} />
+          <Breakdown title="書き方のモード別" groups={m.data.by.mode} name={mode} />
+          <Breakdown title="学習成果物の版別" groups={m.data.by.artifact} name={(k) => (k === "none" ? "—" : k)} />
         </>
       )}
       <h2>学習との同期</h2>
@@ -102,56 +191,46 @@ function Burden() {
 }
 
 export function Dashboard() {
-  const profile = useApi<Profile>("/profile");
   const drafts = useApi<{ drafts: DraftItem[] }>("/drafts");
+  const list = drafts.data?.drafts ?? [];
+  const writing = list.filter((d) => d.stage !== "done");
+  const finished = list.filter((d) => d.stage === "done");
+  const table = (rows: DraftItem[]) => (
+    <table>
+      <tbody>
+        {rows.map((d) => (
+          <tr key={d.id}>
+            <td>
+              <a href={`#/drafts/${d.id}`}>{d.theme}</a>
+            </td>
+            <td>{STAGE_LABELS[d.stage] ?? d.stage}</td>
+            <td className="muted">{new Date(d.updated_at).toLocaleString("ja-JP")}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
   return (
     <>
-      <h1>ダッシュボード</h1>
-      <h2>執筆中の記事</h2>
+      <div className="row">
+        <h1 style={{ flex: 1 }}>下書き</h1>
+        <a className="button primary" href="#/new">
+          新しい下書き
+        </a>
+      </div>
       <Err error={drafts.error} />
-      {drafts.data && !drafts.data.drafts.length && (
+      <h2>執筆中</h2>
+      {drafts.data && !writing.length ? (
         <p className="muted">
-          まだありません。<a href="#/new">新しい下書き</a>から始めます。
+          ありません。<a href="#/new">新しい下書き</a>から始めます。
         </p>
-      )}
-      <table>
-        <tbody>
-          {drafts.data?.drafts.map((d) => (
-            <tr key={d.id}>
-              <td>
-                <a href={`#/drafts/${d.id}`}>{d.theme}</a>
-              </td>
-              <td>{STAGE_LABELS[d.stage] ?? d.stage}</td>
-              <td className="muted">{new Date(d.updated_at).toLocaleString("ja-JP")}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-
-      <Burden />
-
-      <h2>使っている学習成果物</h2>
-      {profile.error?.status === 404 ? (
-        <p className="muted">有効な成果物がありません。手元で `bw deploy` と `bw remote activate` を実行してください。</p>
       ) : (
-        <Err error={profile.error} />
+        table(writing)
       )}
-      {profile.data && (
+      {finished.length > 0 && (
         <>
-          <p>
-            {profile.data.artifact_id}
-            <span className="muted">
-              （プロファイル {profile.data.profile_id}、記事 {profile.data.articles} 件、今の時期 {profile.data.current_era}）
-            </span>
-          </p>
-          <h3>書き方のモード</h3>
-          {profile.data.clusters.map((c) => (
-            <p key={c.index}>
-              <strong>{c.name}</strong> <span className="muted">（{c.size} 記事）</span>
-              <br />
-              <span className="muted">{c.description}</span>
-            </p>
-          ))}
+          <h2>完成</h2>
+          {table(finished)}
         </>
       )}
     </>

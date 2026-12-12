@@ -43,12 +43,17 @@ export interface Provider {
   complete(req: LLMRequest): Promise<LLMResponse>;
 }
 
-export function provider(env: Env, fetcher: typeof fetch = fetch): Provider {
+// Gemini sometimes answers 429 / 5xx when it is busy: try again after a short wait, a few times.
+const RETRY_STATUS = new Set([429, 500, 502, 503, 504]);
+export const RETRY_WAITS_MS = [1500, 4000];
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export function provider(env: Env, fetcher: typeof fetch = fetch, sleep: (ms: number) => Promise<unknown> = wait): Provider {
   const name = env.LLM_PROVIDER || "gemini";
   if (name === "fake") return fake;
   if (name !== "gemini") throw new LLMError(`unknown LLM_PROVIDER ${name}`, 503);
   if (!env.GEMINI_API_KEY) throw new LLMError("no GEMINI_API_KEY secret is set", 503);
-  return gemini(env.GEMINI_API_KEY, env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL, fetcher);
+  return gemini(env.GEMINI_API_KEY, env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL, fetcher, sleep);
 }
 
 // -- gemini --------------------------------------------------------------------------------
@@ -61,7 +66,7 @@ interface GeminiAnswer {
   error?: { code?: number; message?: string };
 }
 
-function gemini(key: string, model: string, fetcher: typeof fetch): Provider {
+function gemini(key: string, model: string, fetcher: typeof fetch, sleep: (ms: number) => Promise<unknown>): Provider {
   return {
     name: "gemini",
     model,
@@ -71,16 +76,36 @@ function gemini(key: string, model: string, fetcher: typeof fetch): Provider {
         generationConfig.responseMimeType = "application/json";
         generationConfig.responseJsonSchema = req.schema;
       }
-      const res = await fetcher(`${GEMINI_URL}/${encodeURIComponent(model)}:generateContent`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: req.system }] },
-          contents: [{ role: "user", parts: [{ text: req.user }] }],
-          generationConfig,
-        }),
-      });
-      const body = (await res.json().catch(() => ({}))) as GeminiAnswer;
+      const call = () =>
+        fetcher(`${GEMINI_URL}/${encodeURIComponent(model)}:generateContent`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: req.system }] },
+            contents: [{ role: "user", parts: [{ text: req.user }] }],
+            generationConfig,
+          }),
+        });
+      let res: Response | null = null;
+      let body: GeminiAnswer = {};
+      let failure = "";
+      for (let attempt = 0; attempt <= RETRY_WAITS_MS.length; attempt++) {
+        if (attempt) await sleep(RETRY_WAITS_MS[attempt - 1]);
+        try {
+          res = await call();
+        } catch (e) {
+          res = null;
+          failure = `network error: ${(e as Error).message}`;
+          continue;
+        }
+        body = (await res.json().catch(() => ({}))) as GeminiAnswer;
+        if (res.ok || !RETRY_STATUS.has(res.status)) break;
+        failure = `${res.status}: ${body.error?.message ?? "no details"}`;
+      }
+      const tries = RETRY_WAITS_MS.length + 1;
+      if (!res || (!res.ok && RETRY_STATUS.has(res.status))) {
+        throw new LLMError(`Gemini が混み合っていて応答しませんでした（${tries} 回試しました）。少し待ってから、もう一度押してください。（Gemini API ${failure}）`, 503);
+      }
       if (!res.ok) throw new LLMError(`Gemini API error ${res.status}: ${body.error?.message ?? "no details"}`);
       if (body.promptFeedback?.blockReason) throw new LLMError(`Gemini blocked the prompt (${body.promptFeedback.blockReason})`);
       const cand = body.candidates?.[0];

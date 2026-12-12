@@ -93,7 +93,18 @@ const Articles = createContext<{ choices: { id: string; title: string }[]; title
   title: (id) => id,
 });
 
-export function DraftPage({ id }: { id: string }) {
+const SECTIONS = [
+  ["brief", "依頼・調査"],
+  ["plan", "企画"],
+  ["outline", "構成"],
+  ["body", "本文・校正"],
+  ["finish", "完成"],
+  ["log", "記録"],
+] as const;
+type Page = (typeof SECTIONS)[number][0];
+const DEFAULT_SECTION: Record<string, Page> = { plan: "plan", outline: "outline", body: "body", proofread: "body", done: "finish" };
+
+export function DraftPage({ id, section }: { id: string; section?: string }) {
   const draft = useApi<View>(`/drafts/${id}`);
   const research = useApi<{ cluster: { name: string; description: string } | null; references: Ref[] }>(`/drafts/${id}/research`);
   const [editingBrief, setEditingBrief] = useState(false);
@@ -105,7 +116,6 @@ export function DraftPage({ id }: { id: string }) {
   seenDrafts.set(id, d.updated_at);
   const apply = (v: View) => draft.setData(v);
   const current = (k: Kind) => d.versions.find((v) => v.kind === k && v.approved && !v.stale);
-  const stageIndex = KINDS.indexOf(d.stage as Kind);
   const titles = new Map<string, string>();
   for (const r of [...d.generations.flatMap((g) => g.refs), ...(research.data?.references ?? []), ...picks.get()]) titles.set(r.id, r.title);
   const choices = [...new Map([...(research.data?.references ?? []), ...picks.get()].map((r) => [r.id, { id: r.id, title: r.title }])).values()];
@@ -116,21 +126,60 @@ export function DraftPage({ id }: { id: string }) {
     aspects,
   }));
 
+  const has = (k: Kind) => d.versions.some((v) => v.kind === k);
+  const open: Record<Page, boolean> = {
+    brief: true,
+    plan: true,
+    outline: !!current("plan") || has("outline"),
+    body: !!current("outline") || has("body"),
+    finish: d.stage === "proofread" || d.stage === "done",
+    log: true,
+  };
+  const done: Record<Page, boolean> = {
+    brief: true,
+    plan: !!current("plan"),
+    outline: !!current("outline"),
+    body: !!current("body"),
+    finish: d.stage === "done",
+    log: false,
+  };
+  const want = SECTIONS.find(([k]) => k === section)?.[0];
+  const sec: Page = want && open[want] ? want : DEFAULT_SECTION[d.stage] ?? "plan";
+  const href = (k: Page) => `#/drafts/${id}/${k}`;
+  const next = (k: Page, label: string) =>
+    open[k] && (
+      <p className="next">
+        <a href={href(k)}>{label} →</a>
+      </p>
+    );
+
   return (
     <Articles.Provider value={articles}>
-      <h1>{d.brief.theme}</h1>
-      <div className="steps">
-        {[...KINDS, "proofread", "done"].map((k, i) => (
-          <span key={k} className={d.stage === k ? "now" : stageIndex === -1 || i < stageIndex ? "done" : ""}>
-            {STAGE_LABELS[k]}
-          </span>
-        ))}
-      </div>
+      <p className="muted crumbs">
+        <a href="#/">下書き</a> ／ 今の段階：{STAGE_LABELS[d.stage] ?? d.stage}
+      </p>
+      <h1>{d.title ?? d.brief.theme}</h1>
+      <nav className="steps">
+        {SECTIONS.map(([k, label]) =>
+          open[k] ? (
+            <a key={k} href={href(k)} className={`${sec === k ? "now" : ""} ${done[k] ? "done" : ""}`}>
+              {done[k] && k !== "brief" ? "✓ " : ""}
+              {label}
+            </a>
+          ) : (
+            <span key={k} className="off" title="前の段階を承認すると開きます">
+              {label}
+            </span>
+          ),
+        )}
+      </nav>
+      <Err error={act.error} />
+
+      {sec === "brief" && (
+      <>
       <p className="muted">
         学習成果物 {d.artifact_id} で固定（依頼の版 {d.brief_rev}）
       </p>
-      <Err error={act.error} />
-
       <h2>依頼</h2>
       {editingBrief ? (
         <>
@@ -186,6 +235,12 @@ export function DraftPage({ id }: { id: string }) {
         </>
       )}
 
+      {next("plan", "企画へ")}
+      </>
+      )}
+
+      {sec === "plan" && (
+      <>
       <Stage
         draftId={id}
         kind="plan"
@@ -202,6 +257,12 @@ export function DraftPage({ id }: { id: string }) {
         )}
         Editor={PlanEditor}
       />
+      {current("plan") && next("outline", "承認した企画で構成へ")}
+      </>
+      )}
+
+      {sec === "outline" && (
+      <>
       <Stage
         draftId={id}
         kind="outline"
@@ -212,6 +273,12 @@ export function DraftPage({ id }: { id: string }) {
         render={(c: { sections: Section[] }) => <OutlineView sections={c.sections} />}
         Editor={OutlineEditor}
       />
+      {current("outline") && next("body", "承認した構成で本文へ")}
+      </>
+      )}
+
+      {sec === "body" && (
+      <>
       <Stage
         draftId={id}
         kind="body"
@@ -224,8 +291,14 @@ export function DraftPage({ id }: { id: string }) {
         )}
         Editor={BodyEditor}
       />
-      {(d.stage === "proofread" || d.stage === "done") && <Finish view={d} onView={apply} />}
+      {current("body") && next("finish", "校正が済んだら完成へ")}
+      </>
+      )}
 
+      {sec === "finish" && <Finish view={d} onView={apply} />}
+
+      {sec === "log" && (
+      <>
       <h2>生成の記録</h2>
       <table>
         <thead>
@@ -271,8 +344,18 @@ export function DraftPage({ id }: { id: string }) {
           下書きを削除
         </button>
       </p>
+      </>
+      )}
     </Articles.Provider>
   );
+}
+
+/** One line for a folded version. */
+function summary(v: Version): string {
+  const c = v.content;
+  const text = v.kind === "plan" ? c.title : v.kind === "outline" ? c.sections.map((x: Section) => x.heading).join(" ／ ") : c.markdown.replace(/^#+\s.*$/gm, "").trim();
+  const line = v.revision ? `「${v.revision.instruction}」で部分修正 — ${text}` : text;
+  return line.length > 90 ? line.slice(0, 90) + "…" : line;
 }
 
 // -- one stage: generate, and the versions with approve / reject / edit -------------------
@@ -295,6 +378,11 @@ function Stage(props: {
   const all = props.versions.filter((v) => v.kind === props.kind).reverse();
   const shown = all.filter((v) => showOld || v.approved || (v.status === "proposed" && !v.stale));
   const hidden = all.length - shown.length;
+  // open: the approved one and the newest proposal; the others show a line until opened
+  const newest = all.find((v) => !v.approved && v.status === "proposed" && !v.stale);
+  const [opened, setOpened] = useState<Set<string>>(new Set());
+  const isOpen = (v: Version) => v.approved || v.id === newest?.id || opened.has(v.id) || editing === v.id;
+  const toggle = (vid: string) => setOpened((o) => new Set(o.has(vid) ? [...o].filter((x) => x !== vid) : [...o, vid]));
   const base = `/drafts/${props.draftId}`;
   const call = (path: string, body: unknown = {}) =>
     act.run(async () => {
@@ -338,8 +426,15 @@ function Stage(props: {
             {v.approved && <span className="badge ok">承認済み</span>}
             {v.status === "rejected" && <span className="badge bad">却下</span>}
             {v.stale && <span className="badge warn">古い</span>}
+            {!v.approved && v.id !== newest?.id && editing !== v.id && (
+              <button type="button" className="link" onClick={() => toggle(v.id)}>
+                {opened.has(v.id) ? "たたむ" : "開く"}
+              </button>
+            )}
           </div>
-          {editing === v.id ? (
+          {!isOpen(v) ? (
+            <div className="muted summary">{summary(v)}</div>
+          ) : editing === v.id ? (
             <props.Editor
               initial={v.content}
               busy={act.busy}

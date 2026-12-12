@@ -1,13 +1,13 @@
 import { StrictMode, useEffect, useState } from "react";
 import { useApi } from "./hooks.tsx";
 import { createRoot } from "react-dom/client";
-import { Dashboard } from "./pages/Dashboard.tsx";
+import { ArtifactPage, BurdenPage, Dashboard } from "./pages/Dashboard.tsx";
 import { DraftPage } from "./pages/Draft.tsx";
 import { Library } from "./pages/Library.tsx";
 import { NewDraft } from "./pages/NewDraft.tsx";
 import "./style.css";
 
-// hash routes: #/ #/library #/new #/drafts/<id>
+// hash routes: #/ #/new #/library #/burden #/artifact #/drafts/<id>[/<section>]
 function useRoute() {
   const [hash, setHash] = useState(location.hash.slice(1) || "/");
   useEffect(() => {
@@ -31,10 +31,19 @@ function Account() {
 
 function App() {
   const route = useRoute();
-  const draft = route.match(/^\/drafts\/([\w-]+)/);
-  const page = draft ? <DraftPage id={draft[1]} key={draft[1]} /> : route === "/library" ? <Library /> : route === "/new" ? <NewDraft /> : <Dashboard />;
+  const draft = route.match(/^\/drafts\/([\w-]+)(?:\/(\w+))?/);
+  const pages: Record<string, () => React.ReactNode> = {
+    "/library": () => <Library />,
+    "/new": () => <NewDraft />,
+    "/burden": () => <BurdenPage />,
+    "/artifact": () => <ArtifactPage />,
+  };
+  const page = draft ? <DraftPage id={draft[1]} section={draft[2]} key={draft[1]} /> : (pages[route] ?? (() => <Dashboard />))();
+  useEffect(() => {
+    scrollTo(0, 0);
+  }, [route]);
   const tab = (path: string, label: string) => (
-    <a href={`#${path}`} className={route === path ? "active" : ""}>
+    <a href={`#${path}`} className={route === path || (path === "/" && !!draft) ? "active" : ""}>
       {label}
     </a>
   );
@@ -43,9 +52,11 @@ function App() {
       <header>
         <strong>Blog Writer</strong>
         <nav>
-          {tab("/", "ダッシュボード")}
-          {tab("/library", "記事ライブラリ")}
+          {tab("/", "下書き")}
           {tab("/new", "新しい下書き")}
+          {tab("/library", "記事ライブラリ")}
+          {tab("/burden", "校正の記録")}
+          {tab("/artifact", "学習成果物")}
         </nav>
         <Account />
       </header>

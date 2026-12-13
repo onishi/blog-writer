@@ -455,7 +455,10 @@ function Stage(props: {
   const [picked, setPicked] = useState<string | null>(null);
   useEffect(() => setPicked(null), [all.length]);
   const approvedV = all.find((v) => v.approved);
-  const selected = (picked && shown.find((v) => v.id === picked)) || newest || approvedV || shown[0];
+  // a proposal older than the approved version is a past version, not one waiting for review
+  const past = (v: Version) => !!approvedV && !v.approved && v.created_at < approvedV.created_at;
+  const waiting = newest && !past(newest) ? newest : undefined;
+  const selected = (picked && shown.find((v) => v.id === picked)) || waiting || approvedV || shown[0];
   const isOpen = (v: Version) => (asList ? v.id === selected?.id : autoOpen(v) || opened.has(v.id) || editing === v.id);
   const toggle = (vid: string) => setOpened((o) => new Set(o.has(vid) ? [...o].filter((x) => x !== vid) : [...o, vid]));
   const base = `/drafts/${props.draftId}`;
@@ -563,8 +566,10 @@ function Stage(props: {
                       <span className="badge bad">却下</span>
                     ) : v.stale ? (
                       <span className="badge warn">古い</span>
+                    ) : past(v) ? (
+                      <span className="muted">以前の版</span>
                     ) : (
-                      <span className="badge">確認待ち</span>
+                      <span className="badge warn">確認待ち</span>
                     )}
                   </td>
                 </tr>

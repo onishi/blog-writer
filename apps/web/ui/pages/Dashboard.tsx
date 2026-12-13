@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { STAGE_LABELS } from "../api.ts";
 import { Err, useApi } from "../hooks.tsx";
+import { EvaluationView } from "./Evaluation.tsx";
 import { PreferenceReview } from "./Preferences.tsx";
 
 interface Profile {
@@ -198,6 +199,8 @@ export function ArtifactPage() {
             </span>
           </p>
           <p className="muted">新しい下書きはこの版で書きます。書きかけの下書きは、作ったときの版のままです。切り替えは手元の `bw remote activate` で行います。</p>
+          <h2>評価：通常の LLM と比べて</h2>
+          <EvaluationView activeId={profile.data.artifact_id} />
           <h2>書き方のモード</h2>
           {profile.data.clusters.map((c) => (
             <p key={c.index}>

@@ -324,3 +324,17 @@ button.on-toggle { background: var(--accent-soft); border-color: var(--accent-li
 .pref-scope { margin: 6px 0; }
 .pref-evidence { margin: 10px 0; padding-top: 8px; border-top: 1px dashed var(--line); }
 .pref-evidence .d-block { padding-left: 12px; }
+
+/* -- evaluation bars ---------------------------------------------------------------------------- */
+.eval-block { margin: 8px 0 16px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+table.bars { width: 100%; border-collapse: collapse; margin: 6px 0; }
+table.bars td { padding: 4px 8px; border: none; vertical-align: middle; }
+.bar-name { width: 40%; font-size: 0.9em; }
+.bar-cell { width: 45%; }
+.bar-value { width: 15%; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 0.9em; }
+.bar { height: 10px; border-radius: 0 4px 4px 0; background: color-mix(in srgb, var(--accent) 55%, transparent); }
+tr.best .bar { background: var(--accent); }
+tr.best .bar-name { font-weight: 700; }
+tr.baseline .bar { background: color-mix(in srgb, var(--muted) 55%, transparent); }
+tr.reference .bar { background: transparent; border: 1.5px dashed var(--muted); height: 8px; }
+tr.reference td { color: var(--muted); }

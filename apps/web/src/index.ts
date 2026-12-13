@@ -144,7 +144,7 @@ api.get("/articles/:id", async (c) => {
   return c.json({ artifact_id: engine.artifactId, id: a.id, title: a.title, published_at: a.published_at, text: a.text, cluster: clusterOf(engine, a.id) });
 });
 
-api.get("/evaluation", async (c) => c.json({ artifacts: await registry.evaluations(c.env) }));
+api.get("/evaluation", async (c) => c.json({ artifacts: await registry.evaluations(c.env), ratings: await drafts.ratings(c.env) }));
 
 api.get("/profile", async (c) => {
   const engine = await registry.engineFor(c.env, c.req.query("artifact_id") || undefined);
@@ -181,6 +181,7 @@ api.post("/drafts/:id/title/suggest", async (c) =>
 api.put("/drafts/:id/title", async (c) => c.json(await drafts.setTitle(c.env, c.req.param("id"), await body(c), actor(c))));
 api.get("/drafts/:id/feedback", async (c) => c.json(await drafts.feedback(c.env, c.req.param("id"))));
 api.post("/drafts/:id/uncomplete", async (c) => c.json(await drafts.uncomplete(c.env, c.req.param("id"), actor(c))));
+api.put("/drafts/:id/rating", async (c) => c.json(await drafts.setRating(c.env, c.req.param("id"), (await body<{ score?: unknown; note?: unknown }>(c)) ?? {}, actor(c))));
 api.put("/drafts/:id/learning", async (c) => c.json(await drafts.setLearning(c.env, c.req.param("id"), await body(c), actor(c))));
 api.get("/metrics", async (c) => c.json(await drafts.metrics(c.env)));
 api.get("/sync/feedback", async (c) => c.json(await sync.pull(c.env, Number(c.req.query("after") ?? 0), Number(c.req.query("limit") ?? sync.MAX_PULL))));

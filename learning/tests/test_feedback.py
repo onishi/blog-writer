@@ -136,6 +136,20 @@ def test_pull_pages_dedupes_and_resumes(conn):
     assert feedback.drafts_status(conn)["usable"] == 2
 
 
+def test_ratings_follow_the_completion(conn):
+    rate = {"score": 4, "note": "らしい", "artifact_id": "wm_1", "body": "v3"}
+    rows = [ev(1, "complete", p=payload()), ev(2, "rate", p=rate)]
+    feedback.store(conn, rows, 2)
+    st = feedback.drafts_status(conn)
+    assert st["rated"] == 1 and st["rating_mean"] == 4
+    r = conn.execute("SELECT rating, rating_note FROM feedback_drafts").fetchone()
+    assert tuple(r) == (4, "らしい")
+    feedback.store(conn, [ev(3, "rate", p=None)], 3)  # taken back
+    assert feedback.drafts_status(conn)["rated"] == 0
+    feedback.store(conn, [ev(4, "rate", p=rate), ev(5, "uncomplete")], 5)
+    assert conn.execute("SELECT rating FROM feedback_drafts").fetchone()[0] is None
+
+
 def test_a_page_and_its_cursor_are_saved_together(conn, monkeypatch):
     svc = Service([ev(1, "complete", p=payload()), ev(2, "bogus")])
     with pytest.raises(feedback.FeedbackError):

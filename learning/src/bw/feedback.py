@@ -91,8 +91,18 @@ def _apply(conn: sqlite3.Connection, ev: dict) -> None:
             (1 if payload else 0, ev["id"], payload, sha256(payload) if payload else None, at, did),
         )
     elif t == "uncomplete":
+        # the rating was of the finished article: it goes with the completion
         conn.execute(
-            "UPDATE feedback_drafts SET completed = 0, updated_at = ? WHERE draft_id = ?", (at, did)
+            "UPDATE feedback_drafts SET completed = 0, rating = NULL, rating_note = NULL,"
+            " updated_at = ? WHERE draft_id = ?",
+            (at, did),
+        )
+    elif t == "rate":
+        p = ev.get("payload") or {}
+        conn.execute(
+            "UPDATE feedback_drafts SET rating = ?, rating_note = ?, updated_at = ?"
+            " WHERE draft_id = ? AND deleted = 0",
+            (p.get("score"), p.get("note"), at, did),
         )
     elif t in ("exclude", "include"):
         conn.execute(
@@ -104,7 +114,7 @@ def _apply(conn: sqlite3.Connection, ev: dict) -> None:
         conn.execute("DELETE FROM feedback_extractions WHERE draft_id = ?", (did,))
         conn.execute(
             "UPDATE feedback_drafts SET deleted = 1, completed = 0, payload = NULL, payload_hash ="
-            " NULL,"
+            " NULL, rating = NULL, rating_note = NULL,"
             " updated_at = ? WHERE draft_id = ?",
             (at, did),
         )
@@ -157,9 +167,14 @@ def pull(conn: sqlite3.Connection, service, limit: int = 100) -> dict:
 
 
 def drafts_status(conn: sqlite3.Connection) -> dict:
-    rows = conn.execute("SELECT completed, excluded, deleted FROM feedback_drafts").fetchall()
+    rows = conn.execute(
+        "SELECT completed, excluded, deleted, rating FROM feedback_drafts"
+    ).fetchall()
     usable = sum(1 for r in rows if r["completed"] and not r["excluded"] and not r["deleted"])
+    ratings = [r["rating"] for r in rows if r["rating"] is not None and r["completed"]]
     return {
+        "rated": len(ratings),
+        "rating_mean": round(sum(ratings) / len(ratings), 2) if ratings else None,
         "drafts": len(rows),
         "usable": usable,
         "excluded": sum(1 for r in rows if r["excluded"] and not r["deleted"]),

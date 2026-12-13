@@ -489,6 +489,8 @@ def cmd_pull_feedback(args, conn) -> int:
         f"drafts: {st['usable']} usable for learning, {st['excluded']} excluded, {st['deleted']}"
         f" deleted"
     )
+    if st["rated"]:
+        print(f"本人らしさ: {st['rated']} rated, mean {st['rating_mean']} / 5")
     return 0
 
 

@@ -454,6 +454,30 @@ describe("feedback sync and metrics (Phase 7)", () => {
     expect((await json("/sync/status")).body.pending).toBe(3);
   });
 
+  it("rates a completed article and counts the ratings per artifact", async () => {
+    const base = (await pull(0)).body.events.at(-1)?.seq ?? 0;
+    const id = await finished();
+    const rate = (data: unknown) => json(`/drafts/${id}/rating`, { method: "PUT", body: JSON.stringify(data) });
+    expect((await rate({ score: 6 })).status).toBe(400);
+    expect((await rate({ score: 2.5 })).status).toBe(400);
+    const r = await rate({ score: 4, note: "  語尾が自分らしい  " });
+    expect(r.body.rating).toMatchObject({ score: 4, note: "語尾が自分らしい" });
+    const ev = (await json("/evaluation")).body;
+    const artifact = r.body.artifact_id;
+    expect(ev.ratings[artifact].n).toBeGreaterThanOrEqual(1);
+    expect(ev.ratings[artifact].counts).toHaveLength(5);
+    const log = (await pull(base)).body.events;
+    expect(log.map((e: any) => e.type)).toEqual(["complete", "rate"]);
+    expect(log[1].payload).toMatchObject({ score: 4, note: "語尾が自分らしい", artifact_id: artifact });
+    expect((await json("/metrics")).body.drafts.find((d: any) => d.id === id).rating).toBe(4);
+    // taking it back, and un-completing, clear the rating
+    expect((await rate({ score: null })).body.rating).toBeNull();
+    await rate({ score: 5 });
+    await post(`/drafts/${id}/uncomplete`);
+    expect((await json(`/drafts/${id}`)).body.rating).toBeNull();
+    expect((await rate({ score: 3 })).status).toBe(409);
+  });
+
   it("pages the log", async () => {
     const base = (await pull(0)).body.events.at(-1)?.seq ?? 0;
     await finished();

@@ -74,6 +74,7 @@ interface View {
   title: string | null;
   title_set: boolean;
   learning_excluded: boolean;
+  rating: { score: number; note: string | null; at: string } | null;
   updated_at: string;
 }
 
@@ -1297,7 +1298,10 @@ function Finish({ view, onView }: { view: View; onView: (v: View) => void }) {
         </p>
         <Err error={act.error} />
         {done ? (
-          <span className="badge ok">完成済み</span>
+          <>
+            <span className="badge ok">完成済み</span>
+            <RatingEditor view={view} onView={onView} />
+          </>
         ) : (
           <button className="primary big" disabled={act.busy} onClick={() => act.run(async () => onView(await api(`/drafts/${view.id}/complete`, { body: {} })))}>
             ✓ 完成にする
@@ -1344,6 +1348,48 @@ function Finish({ view, onView }: { view: View; onView: (v: View) => void }) {
         </div>
       </details>
     </>
+  );
+}
+
+const RATING_LABELS = ["", "自分らしくない", "あまり自分らしくない", "半々", "だいたい自分らしい", "自分が書いたよう"];
+
+/**
+ * 本人らしさ: how much the finished article reads like the author, 1–5. Counted per artifact on
+ * the evaluation screen, so how well each learning result writes shows up in real articles.
+ */
+function RatingEditor({ view, onView }: { view: View; onView: (v: View) => void }) {
+  const act = useAction();
+  const r = view.rating;
+  const [note, setNote] = useState(r?.note ?? "");
+  useEffect(() => setNote(view.rating?.note ?? ""), [view.rating?.note]);
+  const put = (score: number | null, n = note) => act.run(async () => onView(await api(`/drafts/${view.id}/rating`, { method: "PUT", body: { score, note: n } })));
+  return (
+    <div className="rating">
+      <h3>本人らしさ</h3>
+      <p className="muted">
+        仕上がった記事は、どれくらい自分が書いたように読めますか。学習成果物ごとに集計して、評価画面に出します。
+      </p>
+      <div className="rating-scale" role="radiogroup" aria-label="本人らしさ">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <button key={n} role="radio" aria-checked={r?.score === n} className={r?.score === n ? "picked" : ""} disabled={act.busy} onClick={() => put(n)}>
+            <b>{n}</b>
+            <span>{RATING_LABELS[n]}</span>
+          </button>
+        ))}
+      </div>
+      {r && (
+        <div className="row">
+          <input value={note} maxLength={500} placeholder="理由のメモ（任意）：例「語尾は自分らしいが、まとめが硬い」" onChange={(e) => setNote(e.target.value)} />
+          <button disabled={act.busy || note === (r.note ?? "")} onClick={() => put(r.score)}>
+            メモを保存
+          </button>
+          <button className="link" disabled={act.busy} onClick={() => put(null, "")}>
+            評価を取り消す
+          </button>
+        </div>
+      )}
+      <Err error={act.error} />
+    </div>
   );
 }
 

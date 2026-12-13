@@ -33,7 +33,7 @@ interface Metrics {
   revisions_kept: number;
 }
 interface MetricsView {
-  drafts: { id: string; theme: string; title: string | null; completed_at: string; learning_excluded: boolean; metrics: Metrics | null }[];
+  drafts: { id: string; theme: string; title: string | null; completed_at: string; learning_excluded: boolean; rating: number | null; metrics: Metrics | null }[];
   sync: { cursor: number; pulled_at: string | null; acked_at: string | null; pending: number };
   by: { length: Group[]; mode: Group[]; artifact: Group[] };
   active_artifact: string | null;
@@ -315,6 +315,7 @@ function Burden({ mode }: { mode: (key: string) => string }) {
                 <th>かかった時間</th>
                 <th>版の数</th>
                 <th>部分修正（採用／全部）</th>
+                <th>本人らしさ</th>
               </tr>
             </thead>
             <tbody>
@@ -332,6 +333,7 @@ function Burden({ mode }: { mode: (key: string) => string }) {
                   <td>
                     {d.metrics!.revisions_kept}／{d.metrics!.revisions}
                   </td>
+                  <td>{d.rating == null ? <a className="muted" href={`#/drafts/${d.id}/finish`}>未評価</a> : `${d.rating} / 5`}</td>
                 </tr>
               ))}
             </tbody>

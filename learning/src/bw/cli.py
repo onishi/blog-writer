@@ -492,6 +492,17 @@ def cmd_pull_feedback(args, conn) -> int:
     return 0
 
 
+def cmd_sync_preferences(args, conn) -> int:
+    names, eras, current = _modes_eras(conn)
+    r = feedback.sync_screen(conn, deploy.Service(args.url), list(names), eras, current)
+    print(f"applied {r['applied']} decision(s) from the screen; pushed {r['pushed']} candidate(s)")
+    for f in r["failed"]:
+        print(f"  not applied {f['id']}: {f['result']}")
+    if r["applied"]:
+        print("to use approved ones in writing: bw export, check it (see ADR 0017), then bw deploy")
+    return 0
+
+
 def cmd_learn_feedback(args, conn) -> int:
     r = feedback.learn(conn, _provider(args))
     print(
@@ -502,7 +513,10 @@ def cmd_learn_feedback(args, conn) -> int:
     )
     pending = feedback.listing(conn, "pending")
     if pending:
-        print(f"{len(pending)} pending: see `bw preferences`, then `bw preference approve ID`")
+        print(
+            f"{len(pending)} pending: see `bw preferences`, then `bw preference approve ID`,"
+            " or `bw sync-preferences` to decide on the service's screen"
+        )
     return 0
 
 
@@ -1081,6 +1095,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     llm_opts(sp)
     sp.set_defaults(func=cmd_learn_feedback)
+
+    sp = sub.add_parser(
+        "sync-preferences",
+        help="apply the decisions made on the service's screen, then push the candidates there",
+    )
+    sp.add_argument("--url", help="the service (default: BW_SERVICE_URL)")
+    sp.set_defaults(func=cmd_sync_preferences)
 
     sp = sub.add_parser("preferences", help="preference candidates learned from proofreading")
     sp.add_argument(

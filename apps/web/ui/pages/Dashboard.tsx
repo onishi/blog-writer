@@ -59,7 +59,7 @@ function TrendChart(props: { title: string; note: string; points: { label: strin
   if (pts.length < 2) return null;
   const W = 640;
   const H = 180;
-  const L = 44;
+  const L = 72;
   const R = 12;
   const T = 12;
   const B = 26;

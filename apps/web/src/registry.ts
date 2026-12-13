@@ -67,6 +67,24 @@ export async function list(env: Env): Promise<ArtifactRow[]> {
   return results;
 }
 
+/** The evaluation behind each registered artifact (evaluation.json: aggregates only). Registered
+ * files were verified and never change, so the file is read as it is. */
+export async function evaluations(env: Env) {
+  const rows = (await list(env)).filter((r) => FROZEN.has(r.status));
+  return Promise.all(
+    rows.map(async (r) => {
+      const obj = await env.ARTIFACTS.get(key(r.id, "evaluation.json"));
+      let evaluation = null;
+      try {
+        evaluation = obj ? JSON.parse(await obj.text()) : null;
+      } catch {
+        evaluation = null;
+      }
+      return { id: r.id, status: r.status, profile_id: r.profile_id, created_at: r.created_at, activated_at: r.activated_at, evaluation };
+    }),
+  );
+}
+
 export async function events(env: Env, id?: string) {
   const sql = "SELECT * FROM artifact_events" + (id ? " WHERE artifact_id = ?" : "") + " ORDER BY created_at, rowid";
   const stmt = env.DB.prepare(sql);

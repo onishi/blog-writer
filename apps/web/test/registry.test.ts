@@ -53,6 +53,15 @@ describe("artifact registry", () => {
     expect(p.body.prompt_version).toBe("generate-2+render-3");
   });
 
+  it("gives the evaluation behind each registered artifact, and none for an unregistered one", async () => {
+    await deploy(A);
+    await upload(B);
+    const e = (await json("/evaluation")).body.artifacts;
+    expect(e.map((x: any) => x.id)).toEqual([A.id]);
+    expect(e[0].evaluation.schema_version).toBe("artifact-2");
+    expect(Array.isArray(e[0].evaluation.stats)).toBe(true);
+  });
+
   it("rejects a tampered artifact and keeps the current one active", async () => {
     await deploy(A);
     await json(`/artifacts/${A.id}/activate`, { method: "POST" });

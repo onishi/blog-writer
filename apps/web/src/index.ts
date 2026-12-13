@@ -144,6 +144,8 @@ api.get("/articles/:id", async (c) => {
   return c.json({ artifact_id: engine.artifactId, id: a.id, title: a.title, published_at: a.published_at, text: a.text, cluster: clusterOf(engine, a.id) });
 });
 
+api.get("/evaluation", async (c) => c.json({ artifacts: await registry.evaluations(c.env) }));
+
 api.get("/profile", async (c) => {
   const engine = await registry.engineFor(c.env, c.req.query("artifact_id") || undefined);
   const p = engine.profile;

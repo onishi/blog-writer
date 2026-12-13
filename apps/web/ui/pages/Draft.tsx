@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { blockAt, chapterRange, headingLevel, joinBlocks, spliceBlocks, splitBlocks } from "../../../../packages/writing-engine/blocks.ts";
 import { type BlockOp, diffBlocks } from "../../../../packages/writing-engine/diff.ts";
 import { toHatena } from "../../../../packages/writing-engine/hatena.ts";
@@ -450,7 +450,13 @@ function Stage(props: {
   // plans and outlines are compared side by side: every live proposal is open; bodies are long, so only the newest
   const live = (v: Version) => v.status === "proposed" && !v.stale;
   const autoOpen = (v: Version) => v.approved || v.id === newest?.id || (props.kind !== "body" && live(v));
-  const isOpen = (v: Version) => autoOpen(v) || opened.has(v.id) || editing === v.id;
+  // bodies: a list of versions, and only the chosen one in full
+  const asList = props.kind === "body";
+  const [picked, setPicked] = useState<string | null>(null);
+  useEffect(() => setPicked(null), [all.length]);
+  const approvedV = all.find((v) => v.approved);
+  const selected = (picked && shown.find((v) => v.id === picked)) || newest || approvedV || shown[0];
+  const isOpen = (v: Version) => (asList ? v.id === selected?.id : autoOpen(v) || opened.has(v.id) || editing === v.id);
   const toggle = (vid: string) => setOpened((o) => new Set(o.has(vid) ? [...o].filter((x) => x !== vid) : [...o, vid]));
   const base = `/drafts/${props.draftId}`;
   const call = (path: string, body: unknown = {}) =>
@@ -528,7 +534,46 @@ function Stage(props: {
           {props.guide}
         </details>
       )}
-      {shown.map((v) => (
+      {asList && (shown.length > 1 || hidden > 0) && (
+        <div className="card version-list">
+          <div className="toolbar" style={{ marginTop: 0 }}>
+            <strong>版の一覧</strong>
+            <span className="muted">選んだ版を下に表示します</span>
+            <span className="spacer" />
+            {(hidden > 0 || showOld) && (
+              <button type="button" className="link" onClick={() => setShowOld(!showOld)}>
+                {showOld ? "古い・却下した版を隠す" : `古い・却下した版も表示（${hidden}）`}
+              </button>
+            )}
+          </div>
+          <table>
+            <tbody>
+              {shown.map((v) => (
+                <tr key={v.id} className={v.id === selected?.id ? "sel" : ""} onClick={() => setPicked(v.id)}>
+                  <td className="vno">v{all.length - all.indexOf(v)}</td>
+                  <td className="muted nowrap">{new Date(v.created_at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
+                  <td className="vwhat">
+                    {v.revision ? <>部分修正「{v.revision.instruction}」</> : v.generation_id ? "AI が書いた本文" : "直接編集"}
+                  </td>
+                  <td className="muted nowrap">{[...(v.content.markdown ?? "")].length.toLocaleString()} 字</td>
+                  <td className="nowrap">
+                    {v.approved ? (
+                      <span className="badge ok">採用中</span>
+                    ) : v.status === "rejected" ? (
+                      <span className="badge bad">却下</span>
+                    ) : v.stale ? (
+                      <span className="badge warn">古い</span>
+                    ) : (
+                      <span className="badge">確認待ち</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {shown.filter((v) => !asList || v.id === selected?.id).map((v) => (
         <div key={v.id} className={`card ${v.approved ? "approved" : ""} ${v.status === "rejected" ? "rejected" : ""}`}>
           <div className="row card-head">
             <span className="muted">
@@ -558,7 +603,8 @@ function Stage(props: {
                 )}
               </>
             )}
-            {!autoOpen(v) && editing !== v.id && (
+            {asList && <span className="badge">v{all.length - all.indexOf(v)}</span>}
+            {!asList && !autoOpen(v) && editing !== v.id && (
               <button type="button" className="link" onClick={() => toggle(v.id)}>
                 {opened.has(v.id) ? "たたむ" : "開く"}
               </button>
@@ -591,7 +637,7 @@ function Stage(props: {
           )}
         </div>
       ))}
-      {(hidden > 0 || showOld) && (
+      {!asList && (hidden > 0 || showOld) && (
         <button onClick={() => setShowOld(!showOld)}>{showOld ? "古い・却下したものを隠す" : `古い・却下したものも表示（${hidden} 件）`}</button>
       )}
     </>

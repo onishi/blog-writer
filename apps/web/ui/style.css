@@ -291,3 +291,14 @@ button.on-toggle { background: var(--accent-soft); border-color: var(--accent-li
 .d-legend { font-size: 0.82em; display: inline-flex; gap: 6px; }
 .links-check { margin-top: 10px; padding-top: 8px; border-top: 1px dashed color-mix(in srgb, var(--warn) 30%, transparent); }
 .links-check code { overflow-wrap: anywhere; }
+
+/* -- body versions as a list ---------------------------------------------------------------- */
+.version-list table { width: 100%; border-collapse: collapse; }
+.version-list td { padding: 7px 8px; border-top: 1px solid var(--line); vertical-align: middle; }
+.version-list tr { cursor: pointer; }
+.version-list tr:hover td { background: var(--surface-2); }
+.version-list tr.sel td { background: var(--accent-soft); }
+.version-list tr.sel td.vno { color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.version-list .vno { font-weight: 700; width: 3em; }
+.version-list .vwhat { overflow-wrap: anywhere; }
+.version-list .nowrap { white-space: nowrap; }

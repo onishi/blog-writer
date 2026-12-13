@@ -17,6 +17,11 @@ learn      for every completed draft that learning may use, the model reads the 
 
 approve…   the author decides (`bw preference …`). Only approved preferences are exported
            into an artifact (preferences.jsonl), so only they reach generation.
+
+scope      where a preference applies: every article (the default), one writing mode (a
+           genre of the author's own: the profile's clusters), one era of the profile, or
+           both. The author sets it; `where` says in which modes and eras the evidence was
+           written, to suggest one.
 """
 
 from __future__ import annotations
@@ -734,6 +739,72 @@ def decide(
     return get(conn, pid)
 
 
+def draft_mode(payload: dict) -> int | None:
+    """The writing mode a draft was written in: the one asked for, else the one the model
+    was given for its body (snapshots from 2026-12-13 on carry it)."""
+    m = (payload.get("options") or {}).get("mode")
+    if isinstance(m, int):
+        return m
+    for g in reversed(payload.get("generations") or []):
+        if g.get("kind") == "body" and isinstance(g.get("cluster"), int):
+            return g["cluster"]
+    return None
+
+
+def draft_eras(payload: dict, eras: list[str], current: str | None) -> list[str]:
+    """The eras a draft was written for: those its years overlap, else the current one."""
+    years = (payload.get("options") or {}).get("years")
+    if not years:
+        return [current] if current else []
+    out = []
+    for lbl in eras:
+        lo, _, hi = lbl.partition("-")
+        if lo.isdigit() and hi.isdigit() and int(lo) <= years[1] and years[0] <= int(hi):
+            out.append(lbl)
+    return out
+
+
+def where(conn: sqlite3.Connection, pid: str, eras: list[str], current: str | None) -> dict:
+    """In which modes and eras the preference's evidence drafts were written: counts by
+    draft, None for a draft whose mode is not known."""
+    modes: dict = {}
+    by_era: dict = {}
+    for r in conn.execute(
+        "SELECT DISTINCT d.draft_id, d.payload FROM preference_evidence e JOIN feedback_drafts d"
+        " ON d.draft_id = e.draft_id WHERE e.preference_id = ? AND d.payload IS NOT NULL",
+        (pid,),
+    ):
+        payload = json.loads(r["payload"])
+        m = draft_mode(payload)
+        modes[m] = modes.get(m, 0) + 1
+        for era in draft_eras(payload, eras, current):
+            by_era[era] = by_era.get(era, 0) + 1
+    return {"modes": modes, "eras": by_era}
+
+
+def set_scope(
+    conn: sqlite3.Connection,
+    pid: str,
+    mode: int | None,
+    era: str | None,
+    modes: list[int],
+    eras: list[str],
+) -> dict:
+    """Limit a preference to a writing mode and / or an era (None: every one)."""
+    get(conn, pid)
+    if mode is not None and mode not in modes:
+        raise FeedbackError(f"no writing mode {mode} (modes: {', '.join(map(str, modes))})")
+    if era is not None and era not in eras:
+        raise FeedbackError(f"no era {era} (eras: {', '.join(eras)})")
+    with conn:
+        conn.execute(
+            "UPDATE preferences SET mode = ?, era = ?, updated_at = ? WHERE id = ?",
+            (mode, era, now(), pid),
+        )
+        _event(conn, pid, "scope", after=json.dumps({"mode": mode, "era": era}))
+    return get(conn, pid)
+
+
 def approved(conn: sqlite3.Connection) -> list[dict]:
     """Approved preferences as lines of an artifact's preferences.jsonl."""
     out = []
@@ -756,6 +827,9 @@ def approved(conn: sqlite3.Connection) -> list[dict]:
                 "kind": p["kind"],
                 "text": p["text"],
                 "source_event_ids": events,
+                # only when limited, so a preference for every article reads as before
+                **({"mode": p["mode"]} if p["mode"] is not None else {}),
+                **({"era": p["era"]} if p["era"] is not None else {}),
             }
         )
     return out

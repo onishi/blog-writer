@@ -281,3 +281,58 @@ def test_compare_runs_says_whether_the_candidate_is_not_worse(conn):
     assert not evaluation.compare_conditions(conn, "staged", "staged_pref", "ds")["not_worse"]
     with pytest.raises(ValueError):
         evaluation.compare_conditions(conn, "staged", "plain_llm", "ds")
+
+
+def test_scope_limits_a_preference_to_a_mode_and_an_era(conn):
+    p = payload()
+    p["options"] = {"mode": 1, "years": None}
+    learn(conn, [ev(1, "complete", p=p)])
+    pid = feedback.listing(conn, "pending")[0]["id"]
+    eras = ["2011-2019", "2022-2026"]
+    assert feedback.where(conn, pid, eras, "2022-2026") == {
+        "modes": {1: 1},
+        "eras": {"2022-2026": 1},
+    }
+    with pytest.raises(feedback.FeedbackError, match="no writing mode"):
+        feedback.set_scope(conn, pid, 5, None, [0, 1], eras)
+    with pytest.raises(feedback.FeedbackError, match="no era"):
+        feedback.set_scope(conn, pid, None, "1999-2000", [0, 1], eras)
+    feedback.set_scope(conn, pid, 1, "2022-2026", [0, 1], eras)
+    feedback.decide(conn, pid, "approve")
+    out = feedback.approved(conn)[0]
+    assert (out["mode"], out["era"]) == (1, "2022-2026")
+    assert feedback.get(conn, pid)["history"][-2]["action"] == "scope"
+    # back to every article: the exported line has no mode / era
+    feedback.set_scope(conn, pid, None, None, [0, 1], eras)
+    assert "mode" not in feedback.approved(conn)[0] and "era" not in feedback.approved(conn)[0]
+
+
+def test_draft_mode_falls_back_to_the_body_generation():
+    assert feedback.draft_mode({"options": {"mode": 2}}) == 2
+    gens = [{"kind": "plan", "cluster": 0}, {"kind": "body", "cluster": 1}]
+    assert feedback.draft_mode({"options": {"mode": None}, "generations": gens}) == 1
+    assert feedback.draft_mode({"generations": [{"kind": "body", "cluster": None}]}) is None
+
+
+def test_scoped_preferences_in_the_profile_prompt():
+    prof = {
+        "current_era": "2022-2026",
+        "eras": {"2011-2019": {}, "2022-2026": {}},
+        "clusters": [{"index": 0, "name": "技術"}, {"index": 1, "name": "日記"}],
+        "preferences": [
+            {"text": "全部", "mode": None, "era": None},
+            {"text": "技術だけ", "mode": 0, "era": None},
+            {"text": "昔だけ", "mode": None, "era": "2011-2019"},
+            {"text": "今の日記", "mode": 1, "era": "2022-2026"},
+        ],
+    }
+    assert profile.preference_lines(prof, 0) == ["- 全部", "- 技術だけ"]
+    assert profile.preference_lines(prof, 1) == ["- 全部", "- 今の日記"]
+    assert profile.preference_lines(prof, None) == [
+        "- 全部",
+        "- （「技術」で書くとき）技術だけ",
+        "- （「日記」で書くとき）今の日記",
+    ]
+    assert profile.preference_lines(prof, 0, (2012, 2014)) == ["- 全部", "- 技術だけ", "- 昔だけ"]
+    # an old artifact's plain texts still read
+    assert profile.preference_lines({**prof, "preferences": ["文字列"]}, None) == ["- 文字列"]

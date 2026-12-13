@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://blog-writer.local/schema/artifact/preference.schema.json",
   "title": "Preference",
-  "description": "One line of preferences.jsonl: an approved editing preference (Phase 7; empty until then).",
+  "description": "One line of preferences.jsonl: an approved editing preference (Phase 7). mode / era limit where it applies (absent: every article).",
   "type": "object",
   "properties": {
     "id": {
@@ -16,6 +16,15 @@
     },
     "text": {
       "type": "string"
+    },
+    "mode": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "a writing mode (cluster index): applies only when writing in it"
+    },
+    "era": {
+      "type": "string",
+      "description": "one of the profile's eras ('2011-2019'): applies only when writing for it"
     },
     "source_event_ids": {
       "type": "array",

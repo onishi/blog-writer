@@ -302,3 +302,15 @@ button.on-toggle { background: var(--accent-soft); border-color: var(--accent-li
 .version-list .vno { font-weight: 700; width: 3em; }
 .version-list .vwhat { overflow-wrap: anywhere; }
 .version-list .nowrap { white-space: nowrap; }
+
+/* -- trend charts ----------------------------------------------------------------------------- */
+.trend { margin: 10px 0 18px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.trend-head { margin-bottom: 6px; }
+.trend-plot { position: relative; }
+.trend svg { width: 100%; height: auto; display: block; }
+.trend .grid { stroke: var(--line); stroke-width: 1; }
+.trend .axis { fill: var(--muted); font-size: 11px; }
+.trend .avg { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.trend .dot { fill: var(--accent); fill-opacity: 0.45; stroke: var(--surface); stroke-width: 2; }
+.trend .cross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.trend-tip { position: absolute; top: 0; transform: translateX(-50%); pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); padding: 6px 10px; font-size: 0.85em; max-width: 260px; white-space: normal; }

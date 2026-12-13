@@ -511,7 +511,7 @@ docs/adr/                  # ADR
 
 ### Phase 9 — 外部連携（P1）
 
-- [ ] MCP サーバー：`search_articles`, `get_article`, `get_writing_style`, `get_writing_context`, `analyze_draft`。書き込み系は明示的な権限と確認を設ける
+- [x] MCP サーバー：`search_articles`, `get_article`, `get_writing_style`, `get_writing_context`, `analyze_draft`。書き込み系は明示的な権限と確認を設ける（ADR 0018。`/mcp`、Wagaya ID ログインを上流にした OAuth、`drafts:write` は同意画面で選んだときだけ。`list_drafts`, `create_draft` も。設定画面で接続を取り消せる）
 - [ ] 定期同期・学習の定期実行（Cron / Workflows / Queues の導入検討）
 - [ ] 他ブログ対応（取り込みのアダプタ化）
 - [ ] 一括生成モード

@@ -20,6 +20,8 @@ import type { Env } from "./env.ts";
 export interface User {
   email: string | null;
   sub: string;
+  /** the issuer of a login session ("local" in AUTH_MODE=local; absent for the service token) */
+  iss?: string;
   name?: string | null;
 }
 
@@ -49,7 +51,7 @@ export function allowed(env: Env, iss: string, sub: string): boolean {
   return list.some((e) => (e.includes("|") ? e === `${iss}|${sub}` : iss === issuer(env) && e === sub));
 }
 
-const issuer = (env: Env) => env.WAGAYA_ISSUER || DEFAULT_ISSUER;
+export const issuer = (env: Env) => env.WAGAYA_ISSUER || DEFAULT_ISSUER;
 
 export function loginConfigured(env: Env): boolean {
   return Boolean(env.WAGAYA_CLIENT_ID && env.WAGAYA_CLIENT_SECRET && env.SESSION_SECRET && env.SESSION_SECRET.length >= 32);
@@ -93,7 +95,7 @@ export function resetDiscovery() {
 
 // -- the session -----------------------------------------------------------------------------
 
-async function sessionUser(c: Context<Ctx>): Promise<{ iss: string; user: User } | null> {
+export async function sessionUser(c: Context<Ctx>): Promise<{ iss: string; user: User } | null> {
   if (!c.env.SESSION_SECRET) return null;
   const id = await getSignedCookie(c, c.env.SESSION_SECRET, names(c.req.url).session);
   if (!id) return null;
@@ -108,7 +110,7 @@ export function requireUser(): MiddlewareHandler<Ctx> {
     const mode = c.env.AUTH_MODE || "wagaya";
     if (mode === "local") {
       if (!isLocal(c.req.url)) return c.json({ error: "AUTH_MODE=local accepts requests to localhost only" }, 403);
-      c.set("user", { email: null, sub: "local" });
+      c.set("user", { email: null, sub: "local", iss: "local" });
       return next();
     }
     if (mode !== "wagaya") return c.json({ error: `unknown AUTH_MODE ${mode}` }, 500);
@@ -130,7 +132,7 @@ export function requireUser(): MiddlewareHandler<Ctx> {
     const s = await sessionUser(c);
     if (!s) return c.json({ error: "login required", login: "/auth/login" }, 401);
     if (!allowed(c.env, s.iss, s.user.sub)) return c.json({ error: "this account is not allowed" }, 403);
-    c.set("user", s.user);
+    c.set("user", { ...s.user, iss: s.iss });
     return next();
   };
 }
@@ -142,7 +144,8 @@ const page = (title: string, body: string) =>
   `<style>body{font-family:system-ui,sans-serif;max-width:40em;margin:4em auto;padding:0 1em;line-height:1.7}code{background:#eee;padding:2px 4px}</style>` +
   `</head><body><h1>${title}</h1>${body}<p><a href="/">Blog Writer に戻る</a></p></body></html>`;
 const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
-const safeReturn = (r: string | undefined) => (r && /^\/(?!\/)[\w\-./#?=&%]*$/.test(r) ? r : "/");
+// a path on this site (the MCP consent page comes back with its encoded query: + and ~ too)
+export const safeReturn = (r: string | undefined) => (r && /^\/(?!\/)[\w\-./#?=&%+~]*$/.test(r) ? r : "/");
 
 export const authRoutes = new Hono<Ctx>();
 

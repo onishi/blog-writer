@@ -1,4 +1,10 @@
+import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
+
 export interface Env {
+  /** grants, clients and tokens of the MCP OAuth gateway (workers-oauth-provider) */
+  OAUTH_KV: KVNamespace;
+  /** injected by workers-oauth-provider on every request it passes on */
+  OAUTH_PROVIDER?: OAuthHelpers;
   DB: D1Database;
   ARTIFACTS: R2Bucket;
   /** "wagaya" (default): Wagaya ID login; "local": no login, localhost only (wrangler dev). */

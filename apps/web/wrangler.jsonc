@@ -15,7 +15,7 @@
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/auth/*", "/health"]
+    "run_worker_first": ["/api/*", "/auth/*", "/health", "/mcp", "/mcp/*", "/oauth/*", "/.well-known/*"]
   },
   "d1_databases": [
     {
@@ -25,6 +25,8 @@
       "migrations_dir": "migrations"
     }
   ],
+  // the MCP OAuth gateway's clients, grants and tokens (workers-oauth-provider, ADR 0018)
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "687746fee1564b0cb987120dab87367a" }],
   "r2_buckets": [{ "binding": "ARTIFACTS", "bucket_name": "blog-writer-artifacts" }],
   "vars": {
     // "wagaya": Wagaya ID login (default). "local": no login, only for requests to localhost

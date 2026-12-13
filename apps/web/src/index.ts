@@ -1,6 +1,7 @@
 // Blog Writer writing service (ROADMAP Phase 5): the artifact registry, the article library,
 // drafts written in reviewed stages, and Wagaya ID login (/auth). The screens are static assets.
 
+import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { Hono } from "hono";
 import { makeBrief } from "../../../packages/writing-engine/engine.ts";
 import { authRoutes, requireUser, type User } from "./auth.ts";
@@ -11,6 +12,8 @@ import * as preferences from "./preferences.ts";
 import * as sync from "./sync.ts";
 import { type Kind, ParseError } from "./drafts.ts";
 import { LLMError, provider } from "./llm.ts";
+import { mcpHandler } from "./mcp.ts";
+import { oauthRoutes, READ_SCOPE, SCOPES } from "./oauth.ts";
 import * as registry from "./registry.ts";
 import { RegistryError } from "./registry.ts";
 
@@ -28,6 +31,7 @@ app.onError((err, c) => {
 
 app.get("/health", (c) => c.json({ ok: true }));
 app.route("/auth", authRoutes);
+app.route("/oauth", oauthRoutes);
 
 const api = new Hono<App>();
 api.use("*", requireUser());
@@ -233,6 +237,62 @@ api.post("/drafts/:id/versions/:vid/reject", async (c) => {
   return c.json(await drafts.reject(c.env, c.req.param("id"), c.req.param("vid"), actor(c), b?.note ?? null));
 });
 
+// -- AI connections (Phase 9): the MCP grants the author approved, to see and revoke -------
+
+const grantUser = (u: User) => (u.iss ? encodeURIComponent(`${u.iss}|${u.sub}`) : null);
+
+api.get("/connections", async (c) => {
+  const helpers = c.env.OAUTH_PROVIDER;
+  const userId = grantUser(c.get("user"));
+  if (!helpers || !userId) return c.json({ connections: [] });
+  const { items } = await helpers.listUserGrants(userId);
+  const out = await Promise.all(
+    items.map(async (g) => {
+      const client = await helpers.lookupClient(g.clientId);
+      return { id: g.id, client: client?.clientName ?? g.clientId, client_uri: client?.clientUri ?? null, scope: g.scope, created_at: new Date(g.createdAt * 1000).toISOString() };
+    }),
+  );
+  return c.json({ connections: out.sort((a, b) => b.created_at.localeCompare(a.created_at)) });
+});
+
+api.delete("/connections/:id", async (c) => {
+  const helpers = c.env.OAUTH_PROVIDER;
+  const userId = grantUser(c.get("user"));
+  if (!helpers || !userId) return c.json({ error: "not found" }, 404);
+  await helpers.revokeGrant(c.req.param("id"), userId);
+  return c.json({ revoked: c.req.param("id") });
+});
+
 app.route("/api", api);
 
-export default app;
+const providers = new Map<string, OAuthProvider<Env>>();
+
+/**
+ * The Worker: MCP clients get OAuth (/.well-known, /oauth/register, /oauth/token) and /mcp from
+ * workers-oauth-provider; everything else goes to the app. The resource tokens are bound to is
+ * this origin's /mcp, so there is one provider per origin (the site, or localhost in dev). ADR 0018.
+ */
+function providerFor(origin: string): OAuthProvider<Env> {
+  let p = providers.get(origin);
+  if (!p) {
+    p = new OAuthProvider<Env>({
+      apiRoute: "/mcp",
+      apiHandler: mcpHandler,
+      defaultHandler: { fetch: (req, env, ctx) => app.fetch(req, env, ctx) },
+      authorizeEndpoint: "/oauth/authorize",
+      tokenEndpoint: "/oauth/token",
+      clientRegistrationEndpoint: "/oauth/register",
+      scopesSupported: SCOPES,
+      requiredScopes: [READ_SCOPE],
+      accessTokenTTL: 3600,
+      refreshTokenTTL: 30 * 24 * 3600,
+      resourceMetadata: { resource: `${origin}/mcp`, resource_name: "Blog Writer" },
+    });
+    providers.set(origin, p);
+  }
+  return p;
+}
+
+export default {
+  fetch: (req: Request, env: Env, ctx: ExecutionContext) => providerFor(new URL(req.url).origin).fetch(req, env, ctx),
+} satisfies ExportedHandler<Env>;

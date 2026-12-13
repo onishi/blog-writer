@@ -107,7 +107,7 @@ describe("Wagaya ID login", () => {
     expect(set).toMatch(/SameSite=Lax/);
     const me = await req("/api/me", { headers: { Cookie: cookies(back) } });
     expect(me.status).toBe(200);
-    expect(await me.json()).toEqual({ sub: "user-1", email: "writer@example.test", name: "書き手" });
+    expect(await me.json()).toEqual({ sub: "user-1", email: "writer@example.test", name: "書き手", iss: ISS });
   });
 
   it("uses a flow once, and only with its own state", async () => {

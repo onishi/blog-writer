@@ -338,3 +338,18 @@ tr.best .bar-name { font-weight: 700; }
 tr.baseline .bar { background: color-mix(in srgb, var(--muted) 55%, transparent); }
 tr.reference .bar { background: transparent; border: 1.5px dashed var(--muted); height: 8px; }
 tr.reference td { color: var(--muted); }
+
+/* 本人らしさ (finish page) */
+.rating { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.rating h3 { margin: 0 0 4px; font-size: 15px; }
+.rating .muted { margin: 0 0 8px; }
+.rating-scale { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; max-width: 640px; }
+.rating-scale button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; line-height: 1.3; }
+.rating-scale button b { font-size: 18px; }
+.rating-scale button span { font-size: 11px; color: var(--muted); }
+.rating-scale button.picked { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.rating-scale button.picked span { color: var(--accent); }
+.rating .row input { flex: 1; min-width: 240px; }
+.rating-dist { display: inline-flex; gap: 2px; align-items: flex-end; height: 22px; vertical-align: middle; margin-left: 8px; }
+.rating-dist i { display: block; width: 8px; background: var(--accent); border-radius: 2px 2px 0 0; min-height: 1px; }
+tr.current td { background: var(--accent-soft); }

@@ -79,6 +79,9 @@ interface DraftRow {
   completed_body_id: string | null;
   completed_at: string | null;
   learning_excluded: number;
+  rating: number | null;
+  rating_note: string | null;
+  rated_at: string | null;
 }
 
 interface VersionRow {
@@ -264,6 +267,7 @@ export async function view(env: Env, id: string) {
     title: d.title ?? (d.approved_plan_id ? ((byId.get(d.approved_plan_id) && (JSON.parse(byId.get(d.approved_plan_id)!.content) as { title: string }).title) ?? null) : null),
     title_set: d.title != null,
     learning_excluded: !!d.learning_excluded,
+    rating: d.rating == null ? null : { score: d.rating, note: d.rating_note, at: d.rated_at },
     versions: shown,
     generations: gens.results.map((g) => ({ ...g, refs: JSON.parse(g.refs as string) })),
     created_by: d.created_by,
@@ -730,7 +734,8 @@ export async function uncomplete(env: Env, id: string, actor: string | null) {
   if (!d.completed_body_id) throw new RegistryError("this draft is not completed", 409);
   const at = now();
   await env.DB.batch([
-    env.DB.prepare("UPDATE drafts SET completed_body_id = NULL, completed_at = NULL, updated_at = ? WHERE id = ?").bind(at, id),
+    // the rating was of the finished article: a new completion is rated afresh
+    env.DB.prepare("UPDATE drafts SET completed_body_id = NULL, completed_at = NULL, rating = NULL, rating_note = NULL, rated_at = NULL, updated_at = ? WHERE id = ?").bind(at, id),
     event(env, id, "uncomplete", d.completed_body_id, actor),
     env.DB.prepare("INSERT INTO feedback_log (id, draft_id, type, created_at) VALUES (?, ?, 'uncomplete', ?)").bind(ulid("fe"), id, at),
   ]);
@@ -748,6 +753,46 @@ export async function setLearning(env: Env, id: string, input: { include?: unkno
     env.DB.prepare("INSERT INTO feedback_log (id, draft_id, type, created_at) VALUES (?, ?, ?, ?)").bind(ulid("fe"), id, input.include ? "include" : "exclude", at),
   ]);
   return view(env, id);
+}
+
+export const MAX_RATING_NOTE = 500;
+
+/**
+ * 「本人らしさ」: how much the finished article reads like the author, 1–5 (null takes the rating
+ * back). Only a completed article is rated: the rating is of what was published.
+ */
+export async function setRating(env: Env, id: string, input: { score?: unknown; note?: unknown }, actor: string | null) {
+  const d = await row(env, id);
+  if (!d.completed_body_id) throw new RegistryError("complete the article before rating it", 409);
+  const score = input.score;
+  if (score !== null && !(Number.isInteger(score) && (score as number) >= 1 && (score as number) <= 5)) {
+    throw new RegistryError("score must be an integer from 1 to 5, or null", 400);
+  }
+  if (input.note != null && typeof input.note !== "string") throw new RegistryError("note must be a string", 400);
+  const note = score === null ? null : ((input.note as string | undefined) ?? "").trim().slice(0, MAX_RATING_NOTE) || null;
+  const at = now();
+  const payload = score === null ? null : JSON.stringify({ score, note, artifact_id: d.artifact_id, body: d.completed_body_id });
+  await env.DB.batch([
+    env.DB.prepare("UPDATE drafts SET rating = ?, rating_note = ?, rated_at = ?, updated_at = ? WHERE id = ?").bind(score, note, score === null ? null : at, at, id),
+    event(env, id, score === null ? "unrate" : "rate", null, actor, payload),
+    env.DB.prepare("INSERT INTO feedback_log (id, draft_id, type, payload, created_at) VALUES (?, ?, 'rate', ?, ?)").bind(ulid("fe"), id, payload, at),
+  ]);
+  return view(env, id);
+}
+
+/** 本人らしさ of completed articles, per artifact they were written with. */
+export async function ratings(env: Env) {
+  const rows = await env.DB.prepare(
+    "SELECT artifact_id, rating FROM drafts WHERE completed_body_id IS NOT NULL AND rating IS NOT NULL",
+  ).all<{ artifact_id: string; rating: number }>();
+  const by = new Map<string, number[]>();
+  for (const r of rows.results) by.set(r.artifact_id, [...(by.get(r.artifact_id) ?? []), r.rating]);
+  const out: Record<string, { n: number; mean: number; counts: number[] }> = {};
+  for (const [k, xs] of by) {
+    const counts = [1, 2, 3, 4, 5].map((s) => xs.filter((x) => x === s).length);
+    out[k] = { n: xs.length, mean: Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 100) / 100, counts };
+  }
+  return out;
 }
 
 export const FEEDBACK_VERSION = "feedback-1";
@@ -777,6 +822,7 @@ export async function feedback(env: Env, id: string) {
     title: v.title,
     final_markdown: finished ? (finished.content as { markdown: string }).markdown : null,
     learning_excluded: v.learning_excluded,
+    rating: v.rating,
     metrics: draftMetrics(v as unknown as Parameters<typeof draftMetrics>[0]),
     versions: v.versions.map(({ approved, stale, ...x }) => ({ ...x, approved, stale })),
     events: events.results.map((e) => ({ ...e, note: parseNote(e.note as string | null) })),
@@ -939,6 +985,7 @@ async function burden(env: Env, id: string) {
     artifact_id: v.artifact_id,
     completed_at: v.completed!.at,
     learning_excluded: v.learning_excluded,
+    rating: v.rating?.score ?? null,
     mode: v.options.mode,
     metrics: draftMetrics(v as unknown as Parameters<typeof draftMetrics>[0]),
   };

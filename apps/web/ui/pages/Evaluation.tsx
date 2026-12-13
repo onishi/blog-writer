@@ -65,15 +65,78 @@ function Bars(props: { values: Record<string, number | null>; max: number; forma
   );
 }
 
+interface Rating {
+  n: number;
+  mean: number;
+  counts: number[];
+}
+
+/** 本人らしさ the author gave finished articles, per artifact they were written with. */
+function Ratings({ ratings, rows, current }: { ratings: Record<string, Rating>; rows: Row[]; current: string }) {
+  const ids = [...rows.map((x) => x.id).filter((id) => ratings[id]), ...Object.keys(ratings).filter((id) => !rows.some((x) => x.id === id))];
+  return (
+    <>
+      <h3>実際の記事での本人らしさ</h3>
+      <p className="muted">完成した記事に本人が付けた「本人らしさ」（1〜5）を、書いたときの成果物ごとに集計したものです。</p>
+      {ids.length ? (
+        <table>
+          <thead>
+            <tr>
+              <th>成果物</th>
+              <th>平均</th>
+              <th>件数</th>
+              <th>内訳（1〜5）</th>
+            </tr>
+          </thead>
+          <tbody>
+            {ids.map((id) => {
+              const x = ratings[id];
+              const top = Math.max(...x.counts, 1);
+              return (
+                <tr key={id} className={id === current ? "current" : ""}>
+                  <td>
+                    <code>{id}</code>
+                    {id === current && <span className="muted">（表示中）</span>}
+                  </td>
+                  <td>
+                    <b>{x.mean.toFixed(2)}</b> / 5
+                  </td>
+                  <td>{x.n}</td>
+                  <td>
+                    <span className="rating-dist" title={x.counts.map((c, i) => `${i + 1}: ${c} 件`).join("、")}>
+                      {x.counts.map((c, i) => (
+                        <i key={i} style={{ height: `${(c / top) * 100}%`, opacity: c ? 1 : 0.15 }} />
+                      ))}
+                    </span>
+                    <span className="muted"> {x.counts.join(" / ")}</span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      ) : (
+        <p className="muted">まだありません。記事を完成にすると、完成ページで「本人らしさ」を付けられます。</p>
+      )}
+    </>
+  );
+}
+
 export function EvaluationView({ activeId }: { activeId: string }) {
-  const r = useApi<{ artifacts: Row[] }>("/evaluation");
+  const r = useApi<{ artifacts: Row[]; ratings: Record<string, Rating> }>("/evaluation");
   const [picked, setPicked] = useState<string | null>(null);
   if (r.error) return <Err error={r.error} />;
   if (!r.data) return <p className="muted">読み込んでいます…</p>;
   const rows = r.data.artifacts;
   const row = rows.find((x) => x.id === (picked ?? activeId)) ?? rows[0];
   const ev = row?.evaluation;
-  if (!row || !ev) return <p className="muted">この成果物には評価の記録がありません。</p>;
+  if (!row || !ev)
+    return (
+      <>
+        <p className="muted">この成果物には評価の記録がありません。</p>
+        <Ratings ratings={r.data.ratings ?? {}} rows={rows} current={row?.id ?? activeId} />
+      </>
+    );
   const stats = latest(ev.stats);
   const llm = latest(ev.judge.filter((j) => j.kind !== "human"));
   const human = latest(ev.judge.filter((j) => j.kind === "human"));
@@ -149,6 +212,8 @@ export function EvaluationView({ activeId }: { activeId: string }) {
           まだありません。手元で <code>bw blind-export</code> を実行すると、どれが AI か伏せた比較ページができます。本人が順位を付けて保存し、<code>bw blind-import</code> で取り込むと、次に書き出す成果物から、ここに出ます。
         </p>
       )}
+
+      <Ratings ratings={r.data.ratings ?? {}} rows={rows} current={row.id} />
 
       {ev.comparisons.length > 0 && (
         <>

@@ -603,3 +603,49 @@ describe("下書き・メモ", () => {
     expect((await post("/drafts", { ...brief, memo: "あ".repeat(20001) })).status).toBe(400);
   });
 });
+
+describe("preferences decided on the screen", () => {
+  const cand = (id: string, status = "pending") => ({
+    id,
+    kind: "verbosity",
+    text: `好み ${id}`,
+    status,
+    mode: null,
+    era: null,
+    created_at: "2026-12-13T00:00:00Z",
+    detail: { drafts: 2, explicit: 1, conflicts: [], evidence: [{ before: "前", after: "後", instruction: null }], where: { modes: {}, eras: {} } },
+  });
+  const put = (data: unknown) => json("/sync/preferences", { method: "PUT", body: JSON.stringify(data) });
+
+  it("takes the local candidates, records decisions in order, and takes back the results", async () => {
+    await env.DB.batch(["preference_decisions", "preference_candidates"].map((t) => env.DB.prepare(`DELETE FROM ${t}`)));
+    expect((await put({ candidates: [cand("pref_1"), cand("pref_2", "approved")] })).body.candidates).toBe(2);
+    expect((await put({ candidates: [{ ...cand("pref_x"), status: "maybe" }] })).status).toBe(400);
+    let l = (await json("/preferences")).body;
+    expect(l.candidates.map((c: any) => c.id)).toEqual(["pref_1", "pref_2"]); // pending first
+
+    const prof = (await json("/profile")).body;
+    expect((await post("/preferences/pref_1/decide", { action: "approve", text: "  言い直した好み " })).status).toBe(200);
+    expect((await post("/preferences/pref_1/decide", { action: "scope", mode: prof.clusters[0].index, era: prof.eras[0] })).status).toBe(200);
+    expect((await post("/preferences/pref_1/decide", { action: "scope", mode: 99 })).status).toBe(400);
+    expect((await post("/preferences/pref_1/decide", { action: "edit" })).status).toBe(400);
+    expect((await post("/preferences/pref_9/decide", { action: "reject" })).status).toBe(404);
+    l = (await post("/preferences/pref_2/decide", { action: "disable" })).body;
+    expect(l.candidates.find((c: any) => c.id === "pref_1").decisions.map((d: any) => d.action)).toEqual(["approve", "scope"]);
+
+    // taking one back before the local side sees it
+    const dis = l.candidates.find((c: any) => c.id === "pref_2").decisions[0];
+    expect((await call(`/preferences/decisions/${dis.id}`, { method: "DELETE" })).status).toBe(200);
+
+    const open = (await json("/sync/preference-decisions")).body.decisions;
+    expect(open.map((d: any) => [d.action, d.text])).toEqual([
+      ["approve", "言い直した好み"],
+      ["scope", null],
+    ]);
+    await post("/sync/preference-decisions/ack", { results: [{ id: open[0].id, result: "ok" }, { id: open[1].id, result: "no era" }] });
+    expect((await json("/sync/preference-decisions")).body.decisions).toEqual([]);
+    // the failed one stays on the screen with why, until cleared
+    l = (await json("/preferences")).body;
+    expect(l.candidates.find((c: any) => c.id === "pref_1").decisions.map((d: any) => d.result)).toEqual(["no era"]);
+  });
+});

@@ -314,3 +314,13 @@ button.on-toggle { background: var(--accent-soft); border-color: var(--accent-li
 .trend .dot { fill: var(--accent); fill-opacity: 0.45; stroke: var(--surface); stroke-width: 2; }
 .trend .cross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
 .trend-tip { position: absolute; top: 0; transform: translateX(-50%); pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); padding: 6px 10px; font-size: 0.85em; max-width: 260px; white-space: normal; }
+
+/* -- preference review ------------------------------------------------------------------------ */
+.pref .pref-text { font-size: 1.05em; font-weight: 600; margin: 8px 0; }
+.pref.rejected .pref-text, .pref.disabled .pref-text { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line); }
+.pref-wait { margin: 6px 0; }
+.pref-conflict { margin: 6px 0; font-size: 0.9em; }
+.pref-where { font-size: 0.85em; margin: 6px 0; }
+.pref-scope { margin: 6px 0; }
+.pref-evidence { margin: 10px 0; padding-top: 8px; border-top: 1px dashed var(--line); }
+.pref-evidence .d-block { padding-left: 12px; }

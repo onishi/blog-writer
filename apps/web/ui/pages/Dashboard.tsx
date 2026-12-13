@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { STAGE_LABELS } from "../api.ts";
 import { Err, useApi } from "../hooks.tsx";
+import { PreferenceReview } from "./Preferences.tsx";
 
 interface Profile {
   artifact_id: string;
@@ -205,7 +206,9 @@ export function ArtifactPage() {
               <span className="muted">{c.description}</span>
             </p>
           ))}
-          <h2>校正から分かった好み</h2>
+          <h2>校正から分かった好み：候補と承認</h2>
+          <PreferenceReview modes={profile.data.clusters} eras={profile.data.eras ?? []} />
+          <h2>この成果物に入っている好み</h2>
           {!profile.data.preferences?.length ? (
             <p className="muted">この版には、承認した好みがまだありません。手元で `bw learn-feedback` のあと `bw preference approve` で承認し、書き出すと入ります。</p>
           ) : (

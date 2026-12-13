@@ -319,6 +319,7 @@ bw preferences                            # 候補の一覧（根拠の記事数
 bw preference show pref_…                 # 根拠（直す前と後、指示）
 bw preference approve pref_… [--text …]   # 承認（文面を直してもよい）。reject / disable / enable / edit も
 bw preference scope pref_… --mode 1 --era 2022-2026   # 使う範囲（書き方のモード・時期）。all で外す
+bw sync-preferences                       # 画面（学習成果物）で決めたことを反映し、候補を画面へ送る
 ```
 
 承認した好みは、次に書き出す成果物に入ります。悪化しないかを確かめてから使います（手順は [docs/adr/0017-feedback-sync-and-preferences.md](docs/adr/0017-feedback-sync-and-preferences.md)）。記事を削除したり「学習に使う」を外したりすると、次の `pull-feedback` と `learn-feedback` で、その記事からの根拠が消えます。

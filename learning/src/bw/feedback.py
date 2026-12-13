@@ -18,6 +18,10 @@ learn      for every completed draft that learning may use, the model reads the 
 approve…   the author decides (`bw preference …`). Only approved preferences are exported
            into an artifact (preferences.jsonl), so only they reach generation.
 
+screen     `bw sync-preferences` applies the decisions the author made on the service's screen
+           (pulled; nothing calls in), reports each result, then pushes the candidates with
+           their evidence, so the screen shows the state of this database.
+
 scope      where a preference applies: every article (the default), one writing mode (a
            genre of the author's own: the profile's clusters), one era of the profile, or
            both. The author sets it; `where` says in which modes and eras the evidence was
@@ -833,3 +837,83 @@ def approved(conn: sqlite3.Connection) -> list[dict]:
             }
         )
     return out
+
+
+# -- the service's screen ---------------------------------------------------------------------
+
+MAX_EVIDENCE = 8
+MAX_SHOWN = 400
+
+
+def _cut(s: str | None) -> str | None:
+    return s if s is None or len(s) <= MAX_SHOWN else s[:MAX_SHOWN] + "…"
+
+
+def candidates(conn: sqlite3.Connection, eras: list[str], current: str | None) -> list[dict]:
+    """Every candidate as the screen shows it: its state, evidence and where it was written."""
+    out = []
+    for p in listing(conn, None):
+        d = get(conn, p["id"])
+        w = where(conn, p["id"], eras, current)
+        out.append(
+            {
+                "id": p["id"],
+                "kind": p["kind"],
+                "text": p["text"],
+                "status": p["status"],
+                "mode": p["mode"],
+                "era": p["era"],
+                "created_at": p["created_at"],
+                "detail": {
+                    "kind_label": KIND_LABELS.get(p["kind"], p["kind"]),
+                    "drafts": p["drafts"],
+                    "explicit": p["explicit"] or 0,
+                    "conflicts": p["conflicts"],
+                    "note": p["note"],
+                    "evidence_total": len(d["evidence"]),
+                    "evidence": [
+                        {
+                            "draft_id": e["draft_id"],
+                            "origin": e["origin"],
+                            "before": _cut(e["before_text"]),
+                            "after": _cut(e["after_text"]),
+                            "instruction": e["instruction"],
+                            "reason": e["reason"],
+                        }
+                        for e in d["evidence"][:MAX_EVIDENCE]
+                    ],
+                    "where": {
+                        "modes": [{"mode": m, "n": n} for m, n in w["modes"].items()],
+                        "eras": [{"era": e, "n": n} for e, n in sorted(w["eras"].items())],
+                    },
+                },
+            }
+        )
+    return out
+
+
+def sync_screen(
+    conn: sqlite3.Connection, service, modes: list[int], eras: list[str], current: str | None
+) -> dict:
+    """Apply the screen's decisions in order, report each, then push the candidates."""
+    decisions = service.call("GET", "/sync/preference-decisions")["decisions"]
+    results = []
+    for d in decisions:
+        try:
+            if d["action"] == "scope":
+                set_scope(conn, d["preference_id"], d["mode"], d["era"], modes, eras)
+            else:
+                decide(conn, d["preference_id"], d["action"], d["text"], bool(d.get("replace")))
+            results.append({"id": d["id"], "result": "ok"})
+        except FeedbackError as e:
+            results.append({"id": d["id"], "result": str(e)})
+    if results:
+        service.call("POST", "/sync/preference-decisions/ack", {"results": results})
+    pushed = service.call(
+        "PUT", "/sync/preferences", {"candidates": candidates(conn, eras, current)}
+    )
+    return {
+        "applied": sum(r["result"] == "ok" for r in results),
+        "failed": [r for r in results if r["result"] != "ok"],
+        "pushed": pushed["candidates"],
+    }

@@ -336,3 +336,55 @@ def test_scoped_preferences_in_the_profile_prompt():
     assert profile.preference_lines(prof, 0, (2012, 2014)) == ["- 全部", "- 技術だけ", "- 昔だけ"]
     # an old artifact's plain texts still read
     assert profile.preference_lines({**prof, "preferences": ["文字列"]}, None) == ["- 文字列"]
+
+
+class Screen:
+    """The service's side of the screen: decisions waiting, then what the local side sent."""
+
+    def __init__(self, decisions):
+        self.decisions = decisions
+        self.acked = None
+        self.pushed = None
+
+    def call(self, method, path, body=None):
+        if (method, path) == ("GET", "/sync/preference-decisions"):
+            return {"decisions": self.decisions}
+        if (method, path) == ("POST", "/sync/preference-decisions/ack"):
+            self.acked = body["results"]
+            return {"acked": len(body["results"])}
+        assert (method, path) == ("PUT", "/sync/preferences")
+        self.pushed = body["candidates"]
+        return {"candidates": len(body["candidates"])}
+
+
+def test_sync_screen_applies_decisions_and_pushes_the_candidates(conn):
+    learn(conn, [ev(1, "complete", p=payload())])
+    a, b = (p["id"] for p in feedback.listing(conn, "pending")[:2])
+    d = lambda i, pid, action, **kw: {  # noqa: E731
+        "id": f"pd_{i}",
+        "preference_id": pid,
+        "action": action,
+        "text": kw.get("text"),
+        "mode": kw.get("mode"),
+        "era": kw.get("era"),
+        "replace": 0,
+    }
+    screen = Screen(
+        [
+            d(1, a, "approve", text="画面で直した文面"),
+            d(2, a, "scope", era="2022-2026"),
+            d(3, b, "scope", mode=7),
+            d(4, b, "reject"),
+        ]
+    )
+    r = feedback.sync_screen(conn, screen, [0, 1], ["2011-2019", "2022-2026"], "2022-2026")
+    assert r["applied"] == 3 and [f["id"] for f in r["failed"]] == ["pd_3"]
+    assert [x["result"] for x in screen.acked][:2] == ["ok", "ok"]
+    assert "no writing mode 7" in screen.acked[2]["result"]
+    got = feedback.get(conn, a)
+    assert (got["status"], got["text"], got["era"]) == ("approved", "画面で直した文面", "2022-2026")
+    assert feedback.get(conn, b)["status"] == "rejected"
+    sent = {c["id"]: c for c in screen.pushed}
+    assert sent[a]["status"] == "approved" and sent[a]["era"] == "2022-2026"
+    assert sent[a]["detail"]["evidence"] and sent[a]["detail"]["drafts"] == 1
+    json.dumps(screen.pushed)  # it goes over HTTP

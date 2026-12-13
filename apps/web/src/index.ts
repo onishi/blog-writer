@@ -7,6 +7,7 @@ import { authRoutes, requireUser, type User } from "./auth.ts";
 import type { Env } from "./env.ts";
 import * as drafts from "./drafts.ts";
 import * as settings from "./settings.ts";
+import * as preferences from "./preferences.ts";
 import * as sync from "./sync.ts";
 import { type Kind, ParseError } from "./drafts.ts";
 import { LLMError, provider } from "./llm.ts";
@@ -183,6 +184,14 @@ api.get("/metrics", async (c) => c.json(await drafts.metrics(c.env)));
 api.get("/sync/feedback", async (c) => c.json(await sync.pull(c.env, Number(c.req.query("after") ?? 0), Number(c.req.query("limit") ?? sync.MAX_PULL))));
 api.post("/sync/ack", async (c) => c.json(await sync.ack(c.env, (await body<{ cursor?: number }>(c)).cursor)));
 api.get("/sync/status", async (c) => c.json(await sync.status(c.env)));
+
+// preferences decided on the screen, applied by the local side (Phase 7-C, ADR 0017)
+api.put("/sync/preferences", async (c) => c.json(await preferences.push(c.env, await body(c))));
+api.get("/sync/preference-decisions", async (c) => c.json(await preferences.pending(c.env)));
+api.post("/sync/preference-decisions/ack", async (c) => c.json(await preferences.ack(c.env, await body(c))));
+api.get("/preferences", async (c) => c.json(await preferences.list(c.env)));
+api.post("/preferences/:id/decide", async (c) => c.json(await preferences.decide(c.env, c.req.param("id"), await body(c), actor(c))));
+api.delete("/preferences/decisions/:id", async (c) => c.json(await preferences.cancel(c.env, c.req.param("id"))));
 api.get("/drafts", async (c) => c.json({ drafts: await drafts.list(c.env) }));
 api.post("/drafts", async (c) => c.json(await drafts.create(c.env, await body(c), actor(c)), 201));
 api.get("/drafts/:id", async (c) => c.json(await drafts.view(c.env, c.req.param("id"))));

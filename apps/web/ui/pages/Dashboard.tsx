@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { STAGE_LABELS } from "../api.ts";
 import { Err, useApi } from "../hooks.tsx";
 
@@ -44,6 +45,92 @@ interface Group {
 const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : "—");
 const when = (t: string | null) => (t ? new Date(t).toLocaleString("ja-JP") : "まだ");
 const duration = (m: number | null) => (m == null ? "—" : m < 60 ? `${m} 分` : m < 60 * 48 ? `${Math.round(m / 6) / 10} 時間` : `${Math.round(m / 144) / 10} 日`);
+
+/** The mean of each point and the ones before it, up to `w` points. */
+export const rolling = (xs: number[], w = 3) => xs.map((_, i) => {
+  const win = xs.slice(Math.max(0, i - w + 1), i + 1);
+  return win.reduce((a, b) => a + b, 0) / win.length;
+});
+
+/** One measure over finished articles, oldest first: a dot per article and the rolling mean. */
+function TrendChart(props: { title: string; note: string; points: { label: string; date: string; value: number }[]; format: (v: number) => string; max?: number }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const pts = props.points;
+  if (pts.length < 2) return null;
+  const W = 640;
+  const H = 180;
+  const L = 44;
+  const R = 12;
+  const T = 12;
+  const B = 26;
+  const top = props.max ?? (Math.max(...pts.map((p) => p.value)) * 1.1 || 1);
+  const x = (i: number) => L + (i * (W - L - R)) / (pts.length - 1);
+  const y = (v: number) => T + (1 - Math.min(v, top) / top) * (H - T - B);
+  const avg = rolling(pts.map((p) => p.value));
+  const ticks = [0, top / 2, top];
+  const h = hover == null ? null : pts[hover];
+  return (
+    <div className="trend">
+      <div className="trend-head">
+        <strong>{props.title}</strong> <span className="muted">{props.note}</span>
+      </div>
+      <div className="trend-plot">
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.title} onMouseLeave={() => setHover(null)}>
+          {ticks.map((t) => (
+            <g key={t}>
+              <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} className="grid" />
+              <text x={L - 6} y={y(t) + 4} textAnchor="end" className="axis">
+                {props.format(t)}
+              </text>
+            </g>
+          ))}
+          <text x={L} y={H - 6} className="axis">{pts[0].date}</text>
+          <text x={W - R} y={H - 6} textAnchor="end" className="axis">{pts[pts.length - 1].date}</text>
+          {hover != null && <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} className="cross" />}
+          <polyline points={avg.map((v, i) => `${x(i)},${y(v)}`).join(" ")} className="avg" />
+          {pts.map((p, i) => (
+            <circle key={i} cx={x(i)} cy={y(p.value)} r={hover === i ? 5.5 : 4} className="dot" />
+          ))}
+          {pts.map((_, i) => (
+            <rect
+              key={i}
+              x={x(i) - (W - L - R) / (pts.length - 1) / 2}
+              y={0}
+              width={(W - L - R) / (pts.length - 1)}
+              height={H}
+              fill="transparent"
+              onMouseEnter={() => setHover(i)}
+            />
+          ))}
+        </svg>
+        {h && (
+          <div className="trend-tip" style={{ left: `${(x(hover!) / W) * 100}%` }}>
+            <div className="muted">{h.date}</div>
+            <div>{h.label}</div>
+            <div>
+              <strong>{props.format(h.value)}</strong> <span className="muted">（直近 3 件の平均 {props.format(avg[hover!])}）</span>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Whether the burden is going down: the latest articles against the first ones. */
+function TrendSummary({ values, format, what }: { values: number[]; format: (v: number) => string; what: string }) {
+  if (values.length < 4) return null;
+  const k = Math.min(5, Math.floor(values.length / 2));
+  const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  const first = mean(values.slice(0, k));
+  const last = mean(values.slice(-k));
+  const down = last < first;
+  return (
+    <span className={`badge ${down ? "ok" : "warn"}`}>
+      {what}：最初の {k} 件 {format(first)} → 直近 {k} 件 {format(last)} {down ? "↓ 減っています" : last > first ? "↑ 増えています" : "変わらず"}
+    </span>
+  );
+}
 
 /** Proofreading burden of finished articles, and where learning stands (Phase 7-D). */
 function Breakdown({ title, groups, name }: { title: string; groups: Group[]; name: (key: string) => string }) {
@@ -122,6 +209,13 @@ export function ArtifactPage() {
   );
 }
 
+type Row = MetricsView["drafts"][number];
+const points = (rows: Row[], f: (m: Metrics) => number | null) =>
+  rows
+    .filter((d) => f(d.metrics!) != null)
+    .map((d) => ({ label: d.title ?? d.theme, date: new Date(d.completed_at).toLocaleDateString("ja-JP"), value: f(d.metrics!)! }));
+const trendOf = (rows: Row[], f: (m: Metrics) => number | null) => points(rows, f).map((p) => p.value);
+
 function Burden({ mode }: { mode: (key: string) => string }) {
   const m = useApi<MetricsView>("/metrics");
   if (m.error) return <Err error={m.error} />;
@@ -143,6 +237,31 @@ function Burden({ mode }: { mode: (key: string) => string }) {
             {pct(ms.filter((x) => x.title_kept).length, ms.length)} ・ 部分修正の採用 {pct(ms.reduce((a, x) => a + x.revisions_kept, 0), revs)}
           </p>
           <p className="muted">書き換えた割合は、AI が最初に書いた本文から完成した本文までに変えた文字の割合（編集距離）。小さいほど直さずに済んでいます。</p>
+          <h2>推移</h2>
+          {rows.length < 2 ? (
+            <p className="muted">完成した記事が 2 件以上になると、校正の手間が減っているかをグラフで見られます。</p>
+          ) : (
+            <>
+              <p className="row">
+                <TrendSummary what="書き換えた割合" values={trendOf(rows, (x) => x.edit_distance)} format={(v) => `${Math.round(v * 100)}%`} />
+                <TrendSummary what="かかった時間" values={trendOf(rows, (x) => x.proofread_minutes)} format={(v) => duration(Math.round(v))} />
+              </p>
+              <TrendChart
+                title="書き換えた割合"
+                note="完成した記事ごと（点）と、直近 3 件の平均（線）。下がるほど直さずに済んでいます"
+                points={points(rows, (x) => x.edit_distance)}
+                format={(v) => `${Math.round(v * 100)}%`}
+                max={1}
+              />
+              <TrendChart
+                title="かかった時間"
+                note="本文ができてから完成にするまで"
+                points={points(rows, (x) => x.proofread_minutes)}
+                format={(v) => duration(Math.round(v))}
+              />
+            </>
+          )}
+          <h2>記事ごと</h2>
           <table>
             <thead>
               <tr>

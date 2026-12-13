@@ -152,6 +152,8 @@ api.get("/profile", async (c) => {
     current_era: p.current_era,
     articles: engine.corpus.length,
     clusters: p.clusters.map((x) => ({ index: x.index, name: x.name, description: x.description, size: x.size })),
+    eras: p.eras,
+    preferences: p.preferences,
   });
 });
 

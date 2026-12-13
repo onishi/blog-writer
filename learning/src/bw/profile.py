@@ -650,7 +650,10 @@ def load(conn: sqlite3.Connection, profile_id: str | None = None) -> dict:
         **json.loads(row["body"]),
         "rules": rules,
         # approved preferences from proofreading (Phase 7); exported as preferences.jsonl
-        "preferences": [p["text"] for p in feedback.approved(conn)],
+        "preferences": [
+            {"text": p["text"], "mode": p.get("mode"), "era": p.get("era")}
+            for p in feedback.approved(conn)
+        ],
     }
 
 
@@ -694,7 +697,46 @@ def _mode_lines(prof: dict, c: dict, rules: list[dict]) -> list[str]:
     return lines
 
 
-def render(prof: dict, cluster_index: int | None = None, exclude_article: str | None = None) -> str:
+def eras_for(prof: dict, years: tuple[int, int] | list[int] | None) -> set[str]:
+    """The profile's eras an article is written for: those its years overlap, else the
+    current one."""
+    if not years:
+        return {prof["current_era"]}
+    out = set()
+    for lbl in prof.get("eras") or {}:
+        lo, _, hi = lbl.partition("-")
+        if lo.isdigit() and hi.isdigit() and int(lo) <= years[1] and years[0] <= int(hi):
+            out.add(lbl)
+    return out
+
+
+def preference_lines(prof: dict, cluster_index: int | None, years=None) -> list[str]:
+    """Approved preferences that apply: every-article ones, the era's, and the mode's. When
+    the writer picks the mode, a mode's preferences say which mode they are for."""
+    eras = eras_for(prof, years)
+    names = {c["index"]: c["name"] for c in prof["clusters"]}
+    chosen = cluster_index in names
+    out = []
+    for p in prof.get("preferences") or []:
+        p = p if isinstance(p, dict) else {"text": p}
+        mode, era = p.get("mode"), p.get("era")
+        if era is not None and era not in eras:
+            continue
+        if mode is None:
+            out.append(f"- {p['text']}")
+        elif chosen and mode == cluster_index:
+            out.append(f"- {p['text']}")
+        elif not chosen and mode in names:
+            out.append(f"- （「{names[mode]}」で書くとき）{p['text']}")
+    return out
+
+
+def render(
+    prof: dict,
+    cluster_index: int | None = None,
+    exclude_article: str | None = None,
+    years=None,
+) -> str:
     """The profile as prompt text: current era's global rules, then the writing mode.
 
     With `cluster_index` the prompt names that mode. Without it, every mode is listed and the
@@ -733,9 +775,10 @@ def render(prof: dict, cluster_index: int | None = None, exclude_article: str | 
     if prof.get("era_changes"):
         lines.append("\n## 時期による変化（参考。今の書き方を優先）")
         lines += [f"- {t}" for t in prof["era_changes"]]
-    if prof.get("preferences"):
+    prefs = preference_lines(prof, cluster_index, years)
+    if prefs:
         lines.append(PREFERENCES_HEAD)
-        lines += [f"- {t}" for t in prof["preferences"]]
+        lines += prefs
     return "\n".join(lines)
 
 

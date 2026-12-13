@@ -8,6 +8,8 @@ interface Profile {
   current_era: string;
   articles: number;
   clusters: { index: number; name: string; description: string; size: number }[];
+  eras?: string[];
+  preferences?: { text: string; mode: number | null; era: string | null }[];
 }
 interface DraftItem {
   id: string;
@@ -203,6 +205,41 @@ export function ArtifactPage() {
               <span className="muted">{c.description}</span>
             </p>
           ))}
+          <h2>校正から分かった好み</h2>
+          {!profile.data.preferences?.length ? (
+            <p className="muted">この版には、承認した好みがまだありません。手元で `bw learn-feedback` のあと `bw preference approve` で承認し、書き出すと入ります。</p>
+          ) : (
+            <>
+              <p className="muted">
+                本人が承認したもの。範囲のあるものは、そのモード・時期で書くときだけ使います。範囲は手元の `bw preference scope ID --mode N --era 2022-2026` で変えます。
+              </p>
+              <table>
+                <thead>
+                  <tr>
+                    <th>好み</th>
+                    <th>使う範囲</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {profile.data.preferences.map((p, i) => (
+                    <tr key={i}>
+                      <td>{p.text}</td>
+                      <td className="muted">
+                        {p.mode === null && p.era === null
+                          ? "すべての記事"
+                          : [
+                              p.mode !== null ? `モード「${profile.data!.clusters.find((c) => c.index === p.mode)?.name ?? p.mode}」` : null,
+                              p.era !== null ? `${p.era} の記事` : null,
+                            ]
+                              .filter(Boolean)
+                              .join("・")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
         </>
       )}
     </>

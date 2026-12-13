@@ -506,12 +506,40 @@ def cmd_learn_feedback(args, conn) -> int:
     return 0
 
 
-def _pref_line(p: dict) -> str:
+def _modes_eras(conn) -> tuple[dict[int, str], list[str], str | None]:
+    """The writing modes (index -> name), eras and current era of the active profile."""
+    try:
+        prof = profile.load(conn)
+    except RuntimeError:
+        return {}, [], None
+    return (
+        {c["index"]: c["name"] for c in prof["clusters"]},
+        list(prof.get("eras") or {}),
+        prof.get("current_era"),
+    )
+
+
+def _scope_label(p: dict, names: dict[int, str]) -> str:
+    parts = []
+    if p.get("mode") is not None:
+        parts.append(f"モード「{names.get(p['mode'], p['mode'])}」")
+    if p.get("era") is not None:
+        parts.append(f"{p['era']} の記事")
+    return "・".join(parts) if parts else "すべての記事"
+
+
+def _pref_line(p: dict, names: dict[int, str] | None = None) -> str:
     kind = feedback.KIND_LABELS.get(p["kind"], p["kind"])
     origin = f"指示 {p['explicit'] or 0}" if p.get("explicit") else "推定"
     clash = f"  conflicts: {', '.join(p['conflicts'])}" if p["conflicts"] else ""
+    scope = (
+        ""
+        if p.get("mode") is None and p.get("era") is None
+        else f"  <{_scope_label(p, names or {})}>"
+    )
     return (
-        f"{p['status']:8}  {p['id']}  [{kind}] {p['text']}  ({p['drafts']} 記事, {origin}){clash}"
+        f"{p['status']:8}  {p['id']}  [{kind}] {p['text']}  ({p['drafts']} 記事, {origin})"
+        f"{scope}{clash}"
     )
 
 
@@ -522,8 +550,9 @@ def cmd_preferences(args, conn) -> int:
             "no preferences"
             + ("" if args.all else f" with status {args.status} (--all for every one)")
         )
+    names = _modes_eras(conn)[0]
     for p in rows:
-        print(_pref_line(p))
+        print(_pref_line(p, names))
     return 0
 
 
@@ -538,6 +567,22 @@ def cmd_preference(args, conn) -> int:
             print(f"note: {p['note']}")
         if p["conflicts"]:
             print(f"conflicts with: {', '.join(p['conflicts'])}")
+        names, eras, current = _modes_eras(conn)
+        print(f"applies to: {_scope_label(p, names)}")
+        w = feedback.where(conn, p["id"], eras, current)
+        if w["modes"]:
+            modes = ", ".join(
+                f"{'不明' if m is None else names.get(m, m)} {n}"
+                for m, n in sorted(w["modes"].items(), key=lambda x: -x[1])
+            )
+            era_txt = ", ".join(f"{e} {n}" for e, n in sorted(w["eras"].items()))
+            print(f"evidence written in: {modes}" + (f" / {era_txt}" if era_txt else ""))
+            known = [m for m in w["modes"] if m is not None]
+            if len(known) == 1 and None not in w["modes"] and p.get("mode") is None:
+                print(
+                    f"  all in one mode: to limit it, bw preference scope {p['id']}"
+                    f" --mode {known[0]}"
+                )
         print(f"evidence ({len(p['evidence'])}):")
         for e in p["evidence"]:
             print(f"- {e['draft_id']} ({'本人の指示' if e['origin'] == 'explicit' else '推定'})")
@@ -552,6 +597,18 @@ def cmd_preference(args, conn) -> int:
                     h['note'] or ''
                 }".rstrip()
             )
+        return 0
+    if args.action == "scope":
+        names, eras, _ = _modes_eras(conn)
+        cur = feedback.get(conn, args.id)
+        mode = (
+            cur["mode"] if args.mode is None else (None if args.mode == "all" else int(args.mode))
+        )
+        era = cur["era"] if args.era is None else (None if args.era == "all" else args.era)
+        p = feedback.set_scope(conn, args.id, mode, era, list(names), eras)
+        print(f"{p['id']}: applies to {_scope_label(p, names)}  {p['text']}")
+        if p["status"] == "approved":
+            print("to use it in writing: bw export, check it (see ADR 0017), then bw deploy")
         return 0
     p = feedback.decide(conn, args.id, args.action, args.text, args.replace)
     print(f"{p['id']}: {p['status']}  {p['text']}")
@@ -1035,8 +1092,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser(
         "preference", help="show, approve, reject, disable, enable or edit a preference"
     )
-    sp.add_argument("action", choices=["show", "approve", "reject", "disable", "enable", "edit"])
+    sp.add_argument(
+        "action", choices=["show", "approve", "reject", "disable", "enable", "edit", "scope"]
+    )
     sp.add_argument("id")
+    sp.add_argument("--mode", help="scope: the writing mode (cluster index) it is for, or 'all'")
+    sp.add_argument("--era", help="scope: the era it is for ('2011-2019'), or 'all'")
     sp.add_argument("--text", help="the preference as you want it (approve, edit)")
     sp.add_argument(
         "--replace", action="store_true", help="approve: disable approved ones it conflicts with"

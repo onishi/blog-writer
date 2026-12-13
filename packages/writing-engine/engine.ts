@@ -98,13 +98,21 @@ export interface Cluster {
   mode_rules: { text: string }[];
 }
 
+/** An approved preference from proofreading; mode / era limit where it applies (null: everywhere). */
+export interface Preference {
+  text: string;
+  mode: number | null;
+  era: string | null;
+}
+
 export interface Profile {
   id: string;
   current_era: string;
+  eras: string[];
   era_changes: string[];
   rules: Rule[]; // global rules: body, structure, title
   clusters: Cluster[];
-  preferences: string[]; // approved in proofreading (Phase 7, preferences.jsonl)
+  preferences: Preference[]; // approved in proofreading (Phase 7, preferences.jsonl)
 }
 
 /** The loaded files of an artifact: path -> records (a .json file is one record). */
@@ -344,7 +352,39 @@ function modeLines(c: Cluster, rules: Rule[]): string[] {
   return lines;
 }
 
-export function renderProfile(prof: Profile, clusterIndex: number | null = null, excludeArticle: string | null = null): string {
+/** The profile's eras an article is written for: those its years overlap, else the current one. */
+export function erasFor(prof: Profile, years: [number, number] | null = null): Set<string> {
+  if (!years) return new Set([prof.current_era]);
+  const out = new Set<string>();
+  for (const lbl of prof.eras) {
+    const m = /^(\d+)-(\d+)$/.exec(lbl);
+    if (m && Number(m[1]) <= years[1] && years[0] <= Number(m[2])) out.add(lbl);
+  }
+  return out;
+}
+
+/** Approved preferences that apply: every-article ones, the era's, and the mode's. When the
+ * writer picks the mode, a mode's preferences say which mode they are for. learning/src/bw/profile.py */
+export function preferenceLines(prof: Profile, clusterIndex: number | null, years: [number, number] | null = null): string[] {
+  const eras = erasFor(prof, years);
+  const names = new Map(prof.clusters.map((c) => [c.index, c.name]));
+  const chosen = clusterIndex !== null && names.has(clusterIndex);
+  const out: string[] = [];
+  for (const p of prof.preferences ?? []) {
+    if (p.era !== null && !eras.has(p.era)) continue;
+    if (p.mode === null) out.push(`- ${p.text}`);
+    else if (chosen && p.mode === clusterIndex) out.push(`- ${p.text}`);
+    else if (!chosen && names.has(p.mode)) out.push(`- （「${names.get(p.mode)}」で書くとき）${p.text}`);
+  }
+  return out;
+}
+
+export function renderProfile(
+  prof: Profile,
+  clusterIndex: number | null = null,
+  excludeArticle: string | null = null,
+  years: [number, number] | null = null,
+): string {
   const current = prof.current_era;
   const all = [...prof.rules, ...prof.clusters.flatMap((c) => c.rules)];
   const rules = all.filter((r) => !(excludeArticle && restsOn(r, excludeArticle)));
@@ -379,9 +419,10 @@ export function renderProfile(prof: Profile, clusterIndex: number | null = null,
     lines.push("\n## 時期による変化（参考。今の書き方を優先）");
     lines.push(...prof.era_changes.map((t) => `- ${t}`));
   }
-  if (prof.preferences?.length) {
+  const prefs = preferenceLines(prof, clusterIndex, years);
+  if (prefs.length) {
     lines.push(PREFERENCES_HEAD);
-    lines.push(...prof.preferences.map((t) => `- ${t}`));
+    lines.push(...prefs);
   }
   return lines.join("\n");
 }
@@ -428,10 +469,15 @@ export class WritingEngine {
     this.profile = {
       id: g.profile_id,
       current_era: g.current_era,
+      eras: Object.keys(g.eras ?? {}),
       era_changes: g.era_changes ?? [],
       rules: [...g.rules, ...data["profiles/structure.json"][0].rules, ...data["profiles/title.json"][0].rules],
       clusters: data["profiles/clusters.json"][0].clusters,
-      preferences: (data["preferences.jsonl"] ?? []).map((p: { text: string }) => p.text),
+      preferences: (data["preferences.jsonl"] ?? []).map((p: { text: string; mode?: number; era?: string }) => ({
+        text: p.text,
+        mode: p.mode ?? null,
+        era: p.era ?? null,
+      })),
     };
     this.corpus = data["corpus/articles.jsonl"];
     this.byId = new Map(this.corpus.map((a) => [a.id, a]));
@@ -548,7 +594,7 @@ export class WritingEngine {
     });
     const parts: string[] = [];
     if (useProfile) {
-      parts.push(`<profile>\n${renderProfile(this.profile, mode, opts.excludeArticle ?? null)}\n</profile>`);
+      parts.push(`<profile>\n${renderProfile(this.profile, mode, opts.excludeArticle ?? null, opts.years ?? null)}\n</profile>`);
     }
     references.forEach((ref, i) => {
       const how = ref.aspects.length ? "（特に " + ref.aspects.map((a) => ASPECTS[a]).join("、") + " を参考にする）" : "";

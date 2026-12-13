@@ -318,6 +318,7 @@ bw learn-feedback --provider gemini       # 好みの候補を読み取る
 bw preferences                            # 候補の一覧（根拠の記事数、本人の指示か推定か、競合）
 bw preference show pref_…                 # 根拠（直す前と後、指示）
 bw preference approve pref_… [--text …]   # 承認（文面を直してもよい）。reject / disable / enable / edit も
+bw preference scope pref_… --mode 1 --era 2022-2026   # 使う範囲（書き方のモード・時期）。all で外す
 ```
 
 承認した好みは、次に書き出す成果物に入ります。悪化しないかを確かめてから使います（手順は [docs/adr/0017-feedback-sync-and-preferences.md](docs/adr/0017-feedback-sync-and-preferences.md)）。記事を削除したり「学習に使う」を外したりすると、次の `pull-feedback` と `learn-feedback` で、その記事からの根拠が消えます。
@@ -388,7 +389,7 @@ API を直接呼ぶ場合は次のとおりです。
 | `bw remote list` / `activate ID` / `rollback` | 執筆サービス上の成果物の一覧、有効化、一つ前への切り戻し |
 | `bw pull-feedback` | 執筆サービスで「完成」にした記事の校正を取り込む（再実行しても重複しない） |
 | `bw learn-feedback` | 取り込んだ校正から、好みの候補を読み取る（今回限りの指示・事実の訂正・根拠のないものは除く） |
-| `bw preferences` / `bw preference show\|approve\|reject\|disable\|enable\|edit ID` | 好みの候補の一覧と、本人の判断。承認したものだけが次の `bw export` に入る |
+| `bw preferences` / `bw preference show\|approve\|reject\|disable\|enable\|edit\|scope ID` | 好みの候補の一覧と、本人の判断。承認したものだけが次の `bw export` に入る。`scope --mode N --era 期間` で使う範囲を絞る |
 | `bw compare-runs staged staged_pref` | 好みを入れた成果物で書いた文と今の文を、同じ評価タスクで比べる |
 | `bw prompt-cases --out FILE` | 評価タスクで Python が組み立てるプロンプトを書き出す（生成ロジックの突き合わせ用） |
 | `bw status` | 記事数、分割、評価データ、LLM の使用量、最近のジョブ |

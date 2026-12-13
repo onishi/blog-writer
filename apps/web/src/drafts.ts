@@ -762,7 +762,7 @@ export async function feedback(env: Env, id: string) {
   const events = await env.DB.prepare("SELECT action, version_id, actor, note, created_at FROM draft_events WHERE draft_id = ? ORDER BY created_at, rowid")
     .bind(id)
     .all<Record<string, unknown>>();
-  const gens = await env.DB.prepare("SELECT id, kind, prompt_version, model, output, error, created_at FROM generations WHERE draft_id = ? ORDER BY created_at, id")
+  const gens = await env.DB.prepare("SELECT id, kind, prompt_version, model, cluster, output, error, created_at FROM generations WHERE draft_id = ? ORDER BY created_at, id")
     .bind(id)
     .all<Record<string, unknown>>();
   const finished = v.completed ? v.versions.find((x) => x.id === v.completed!.body) : null;

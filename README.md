@@ -312,7 +312,7 @@ bw remote list
 執筆サービスで記事を「完成」にすると、その校正（AI の最初の本文と完成した本文、部分修正の指示、タイトルの変更）が学習用に記録されます。手元から取りに行きます（サービスから手元へは接続しません）。
 
 ```sh
-export BW_SERVICE_URL=https://blog-writer.wagaya.org BW_SERVICE_TOKEN=…   # トークンはファイルなどから読む
+export BW_SERVICE_URL=https://blog-writer.wagaya.org   # トークンは ~/.config/blog-writer/service-token（chmod 600）から読む
 bw pull-feedback                          # 取り込む。何度実行しても重複しない
 bw learn-feedback --provider gemini       # 好みの候補を読み取る
 bw preferences                            # 候補の一覧（根拠の記事数、本人の指示か推定か、競合）
@@ -323,6 +323,19 @@ bw sync-preferences                       # 画面（学習成果物）で決め
 ```
 
 承認した好みは、次に書き出す成果物に入ります。悪化しないかを確かめてから使います（手順は [docs/adr/0017-feedback-sync-and-preferences.md](docs/adr/0017-feedback-sync-and-preferences.md)）。記事を削除したり「学習に使う」を外したりすると、次の `pull-feedback` と `learn-feedback` で、その記事からの根拠が消えます。
+
+#### 毎日自動で回す（Phase 9）
+
+`bw cycle` は、取り込み → 好みの候補づくり（1 回 10 記事まで）→ 画面との同期を一度に行い、結果（件数と短いエラーだけ）をサービスに送ります。ダッシュボードの「学習との同期」に、最後に動いた日時と結果が出ます。2 日成功していなければ注意が出ます。
+
+```sh
+bw cycle --provider gemini                 # 一回だけ（--no-learn なら候補づくりをしない）
+bw schedule install --url https://blog-writer.wagaya.org --at 05:30   # この Mac で毎日（launchd）
+bw schedule status                         # 時刻とログの場所（~/Library/Logs/blog-writer/cycle.log）
+bw schedule uninstall                      # やめる
+```
+
+自動で行うのは取り込みと候補づくりまでです。承認、成果物の書き出し・確認・切り替えは、これまでどおり本人が行います。API キーは `~/.zshrc` から読み、ジョブの設定ファイルにはキーもトークンも書きません。仕組みは [docs/adr/0019-scheduled-cycle.md](docs/adr/0019-scheduled-cycle.md)。
 
 ### 企画 → 構成 → 本文を段階ごとに書く
 
@@ -398,6 +411,8 @@ API を直接呼ぶ場合は次のとおりです。
 | `bw remote list` / `activate ID` / `rollback` | 執筆サービス上の成果物の一覧、有効化、一つ前への切り戻し |
 | `bw pull-feedback` | 執筆サービスで「完成」にした記事の校正を取り込む（再実行しても重複しない） |
 | `bw learn-feedback` | 取り込んだ校正から、好みの候補を読み取る（今回限りの指示・事実の訂正・根拠のないものは除く） |
+| `bw cycle` | 取り込み → 好みの候補づくり → 画面との同期を一度に行い、結果をサービスに報告する |
+| `bw schedule install\|uninstall\|status` | `bw cycle` をこの Mac で毎日動かす（launchd）、やめる、状態を見る |
 | `bw preferences` / `bw preference show\|approve\|reject\|disable\|enable\|edit\|scope ID` | 好みの候補の一覧と、本人の判断。承認したものだけが次の `bw export` に入る。`scope --mode N --era 期間` で使う範囲を絞る |
 | `bw compare-runs staged staged_pref` | 好みを入れた成果物で書いた文と今の文を、同じ評価タスクで比べる |
 | `bw prompt-cases --out FILE` | 評価タスクで Python が組み立てるプロンプトを書き出す（生成ロジックの突き合わせ用） |
@@ -412,6 +427,8 @@ API を直接呼ぶ場合は次のとおりです。
 | `BW_MODEL` | `gemini-3.8-flash` | 使うモデル（例：`gemini-4-hydrogen`） |
 | `BW_CASSETTES` | `datasets/cassettes` | `record`／`replay` の保存先 |
 | `GEMINI_API_KEY` | なし | Gemini の API キー |
+| `BW_SERVICE_URL` | なし | 執筆サービスの URL（`deploy`・`pull-feedback`・`cycle` など） |
+| `BW_SERVICE_TOKEN` | なし | 執筆サービスのトークン。なければ `BW_SERVICE_TOKEN_FILE`（既定 `~/.config/blog-writer/service-token`、本人だけが読めること）から読む |
 
 ## データとプライバシー
 

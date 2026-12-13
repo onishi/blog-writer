@@ -562,8 +562,11 @@ def _orphans(conn) -> dict:
     return {"dropped": dropped, "disabled": disabled}
 
 
-def learn(conn: sqlite3.Connection, provider: llm.Provider) -> dict:
-    """Bring the candidates up to date with the pulled drafts."""
+def learn(conn: sqlite3.Connection, provider: llm.Provider, limit: int | None = None) -> dict:
+    """Bring the candidates up to date with the pulled drafts.
+
+    `limit` caps how many drafts not learned yet are read in this run (two model calls each);
+    the rest wait for the next run, reported as `waiting`."""
     rows = conn.execute("SELECT * FROM feedback_drafts").fetchall()
     learned = {
         r["draft_id"]: r["payload_hash"] for r in conn.execute("SELECT * FROM feedback_learned")
@@ -580,10 +583,13 @@ def learn(conn: sqlite3.Connection, provider: llm.Provider) -> dict:
                 _forget(conn, did)
                 forgotten += 1
                 learned.pop(did)
-    added = created = 0
-    for did, r in usable.items():
-        if did in learned:
-            continue
+    added = created = read = 0
+    todo = [did for did in usable if did not in learned]
+    for did in todo:
+        if limit is not None and read >= limit:
+            break
+        read += 1
+        r = usable[did]
         payload = json.loads(r["payload"])
         items = extract(conn, provider, did, payload, r["payload_hash"])
         existing = conn.execute(
@@ -642,6 +648,8 @@ def learn(conn: sqlite3.Connection, provider: llm.Provider) -> dict:
         orphan = _orphans(conn)
     return {
         "drafts": len(usable),
+        "read": read,
+        "waiting": len(todo) - read,
         "forgotten": forgotten,
         "evidence": added,
         "created": created,

@@ -191,6 +191,8 @@ api.get("/metrics", async (c) => c.json(await drafts.metrics(c.env)));
 api.get("/sync/feedback", async (c) => c.json(await sync.pull(c.env, Number(c.req.query("after") ?? 0), Number(c.req.query("limit") ?? sync.MAX_PULL))));
 api.post("/sync/ack", async (c) => c.json(await sync.ack(c.env, (await body<{ cursor?: number }>(c)).cursor)));
 api.get("/sync/status", async (c) => c.json(await sync.status(c.env)));
+api.post("/sync/runs", async (c) => c.json(await sync.recordRun(c.env, await body(c)), 201));
+api.get("/sync/runs", async (c) => c.json({ runs: await sync.runs(c.env) }));
 
 // preferences decided on the screen, applied by the local side (Phase 7-C, ADR 0017)
 api.put("/sync/preferences", async (c) => c.json(await preferences.push(c.env, await body(c))));

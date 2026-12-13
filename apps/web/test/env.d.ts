@@ -2,6 +2,7 @@ declare namespace Cloudflare {
   interface Env {
     DB: D1Database;
     ARTIFACTS: R2Bucket;
+    OAUTH_KV: KVNamespace;
     AUTH_MODE: string;
     WAGAYA_ISSUER?: string;
     WAGAYA_CLIENT_ID?: string;

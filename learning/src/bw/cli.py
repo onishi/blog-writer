@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import plistlib
 import sys
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from . import (
     artifact,
     blind,
     cluster,
+    cycle,
     db,
     deploy,
     evaluation,
@@ -27,6 +29,7 @@ from . import (
     llm,
     profile,
     release,
+    schedule,
     search,
     split,
     style,
@@ -519,6 +522,64 @@ def cmd_learn_feedback(args, conn) -> int:
             f"{len(pending)} pending: see `bw preferences`, then `bw preference approve ID`,"
             " or `bw sync-preferences` to decide on the service's screen"
         )
+    return 0
+
+
+def cmd_cycle(args, conn) -> int:
+    svc = deploy.Service(args.url)
+    provider = None if args.no_learn else _provider(args)
+
+    def modes_eras():
+        names, eras, current = _modes_eras(conn)
+        return list(names), eras, current
+
+    r = cycle.run(conn, svc, provider, modes_eras, learn_limit=args.learn_limit)
+    print(f"{r['finished_at']} {'ok' if r['ok'] else 'FAILED'}")
+    for name, s in r["steps"].items():
+        detail = ", ".join(f"{k} {v}" for k, v in s.items() if k != "ok")
+        print(f"  {name:6} {'ok' if s['ok'] else 'failed'}  {detail}")
+    print(f"  pending preferences: {r['pending_preferences']}")
+    if not r["reported"]:
+        print(f"  not reported to the service: {r['report_error']}")
+    return 0 if r["ok"] else 1
+
+
+def cmd_schedule(args, conn) -> int:
+    if args.action == "status":
+        d = schedule.describe()
+        if not d["installed"]:
+            print("not scheduled (bw schedule install --url URL)")
+            return 0
+        print(f"daily at {d['at']}{'' if d['loaded'] else ' (installed, not loaded)'}")
+        print(f"  {d['command']}")
+        print(f"  log: {d['log']}")
+        return 0
+    if args.action == "uninstall":
+        print("removed" if schedule.uninstall() else "was not scheduled")
+        return 0
+    url = args.url or os.environ.get("BW_SERVICE_URL")
+    if not url:
+        raise SystemExit("bw schedule install --url https://… (or set BW_SERVICE_URL)")
+    deploy.Service(url)  # checks the URL
+    if args.provider == "fake":
+        raise SystemExit("a schedule needs a real model provider (--provider gemini)")
+    hour, _, minute = args.at.partition(":")
+    job = schedule.plist(
+        bw=Path(sys.executable).parent / "bw",
+        url=url,
+        hour=int(hour),
+        minute=int(minute or 0),
+        provider=args.provider,
+        learn_limit=args.learn_limit,
+        workdir=_repo_root(),
+        db=_db_path(args).resolve(),
+    )
+    if args.dry_run:
+        sys.stdout.write(plistlib.dumps(job).decode())
+        return 0
+    path = schedule.install(job)
+    print(f"scheduled daily at {int(hour):02d}:{int(minute or 0):02d}: {path}")
+    print(f"log: {job['StandardOutPath']}; remove with bw schedule uninstall")
     return 0
 
 
@@ -1104,6 +1165,27 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sp.add_argument("--url", help="the service (default: BW_SERVICE_URL)")
     sp.set_defaults(func=cmd_sync_preferences)
+
+    sp = sub.add_parser(
+        "cycle",
+        help="one unattended round: pull feedback, learn candidates, sync the screen, report",
+    )
+    sp.add_argument("--url", help="the service (default: BW_SERVICE_URL)")
+    sp.add_argument(
+        "--learn-limit", type=int, default=10, help="drafts to learn from per round (default 10)"
+    )
+    sp.add_argument("--no-learn", action="store_true", help="only pull, sync and report")
+    llm_opts(sp)
+    sp.set_defaults(func=cmd_cycle)
+
+    sp = sub.add_parser("schedule", help="run `bw cycle` daily on this Mac (launchd)")
+    sp.add_argument("action", choices=["install", "uninstall", "status"])
+    sp.add_argument("--url", help="the service (default: BW_SERVICE_URL)")
+    sp.add_argument("--at", default="05:30", help="time of day, HH:MM (default 05:30)")
+    sp.add_argument("--provider", default="gemini", choices=["gemini", "anthropic", "fake"])
+    sp.add_argument("--learn-limit", type=int, default=10)
+    sp.add_argument("--dry-run", action="store_true", help="print the job instead of installing")
+    sp.set_defaults(func=cmd_schedule)
 
     sp = sub.add_parser("preferences", help="preference candidates learned from proofreading")
     sp.add_argument(

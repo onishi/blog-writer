@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { app } from "../src/index.ts";
 import * as drafts from "../src/drafts.ts";
+import * as sync from "../src/sync.ts";
 import { provider } from "../src/llm.ts";
 
 const [A, B] = env.FIXTURE_ARTIFACTS;
@@ -452,6 +453,39 @@ describe("feedback sync and metrics (Phase 7)", () => {
     expect(b.body.events.map((e: any) => e.type)).toEqual(["exclude", "uncomplete", "delete"]);
     expect((await pull(base)).body.events[0].payload).toBeNull();
     expect((await json("/sync/status")).body.pending).toBe(3);
+  });
+
+  it("records the local side's scheduled rounds, keeps the newest, and refuses a malformed one", async () => {
+    await env.DB.prepare("DELETE FROM sync_runs").run();
+    expect((await json("/sync/status")).body).toMatchObject({ last_run: null, last_ok_at: null });
+    const round = (ok: boolean, at: string) => ({
+      started_at: at,
+      finished_at: at,
+      ok,
+      steps: {
+        pull: { ok: true, added: 2, cursor: 9 },
+        learn: ok ? { ok: true, read: 1, waiting: 0, text: "x".repeat(400) } : { ok: false, error: "LLMError: quota" },
+        screen: { ok: true, applied: 0, failed: 0, pushed: 3, nested: { no: 1 } },
+        other: { ok: true },
+      },
+      pending_preferences: 3,
+    });
+    expect((await post("/sync/runs", round(true, "2026-12-14T05:30:00+00:00"))).status).toBe(201);
+    const failed = await post("/sync/runs", round(false, "2026-12-15T05:30:00+00:00"));
+    expect(failed.body.run).toMatchObject({ ok: false, steps: { learn: { ok: false, error: "LLMError: quota" } } });
+    const st = (await json("/sync/status")).body;
+    expect(st.last_run.finished_at).toBe("2026-12-15T05:30:00+00:00");
+    expect(st.last_ok_at).toBe("2026-12-14T05:30:00+00:00");
+    const [, first] = (await json("/sync/runs")).body.runs;
+    expect(Object.keys(first.steps)).toEqual(["pull", "learn", "screen"]); // only the known steps
+    expect(first.steps.learn.text).toHaveLength(300);
+    expect(first.steps.screen.nested).toBeUndefined();
+
+    for (const bad of [{}, { ...round(true, "yesterday") }, { ...round(true, "2026-12-14T05:30:00Z"), steps: { pull: { added: 1 } } }]) {
+      expect((await post("/sync/runs", bad)).status).toBe(400);
+    }
+    for (let i = 0; i < sync.KEEP_RUNS + 2; i++) await post("/sync/runs", round(true, "2026-12-16T05:30:00Z"));
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM sync_runs").first<{ n: number }>())?.n).toBe(sync.KEEP_RUNS);
   });
 
   it("rates a completed article and counts the ratings per artifact", async () => {

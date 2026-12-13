@@ -34,9 +34,17 @@ interface Metrics {
 }
 interface MetricsView {
   drafts: { id: string; theme: string; title: string | null; completed_at: string; learning_excluded: boolean; rating: number | null; metrics: Metrics | null }[];
-  sync: { cursor: number; pulled_at: string | null; acked_at: string | null; pending: number };
+  sync: { cursor: number; pulled_at: string | null; acked_at: string | null; pending: number; last_run: Run | null; last_ok_at: string | null };
   by: { length: Group[]; mode: Group[]; artifact: Group[] };
   active_artifact: string | null;
+}
+type Step = { ok: boolean; error?: string; skipped?: string } & Record<string, number | string | boolean | undefined>;
+interface Run {
+  started_at: string;
+  finished_at: string;
+  ok: boolean;
+  steps: { pull?: Step; learn?: Step; screen?: Step };
+  pending_preferences: number | null;
 }
 interface Group {
   key: string;
@@ -349,7 +357,59 @@ function Burden({ mode }: { mode: (key: string) => string }) {
       <p>
         手元が最後に取り込んだ日時 {when(m.data.sync.acked_at)} ・ まだ取り込んでいない記録 {m.data.sync.pending} 件 ・ 使っている成果物 {m.data.active_artifact ?? "なし"}
       </p>
-      <p className="muted">手元で `bw pull-feedback` を実行すると取り込みます。</p>
+      <Scheduled sync={m.data.sync} />
+    </>
+  );
+}
+
+const STALE_MS = 2 * 24 * 3600 * 1000;
+const STEP_NAMES = { pull: "取り込み", learn: "好みの候補づくり", screen: "画面との同期" } as const;
+
+function stepText(name: keyof typeof STEP_NAMES, s: Step): string {
+  if (!s.ok) return `失敗（${s.error ?? "理由不明"}）`;
+  if (s.skipped) return "しなかった";
+  if (name === "pull") return `${s.added ?? 0} 件`;
+  if (name === "learn") return `${s.read ?? 0} 記事を読んだ` + (s.waiting ? `・残り ${s.waiting} 記事は次回` : "") + (s.created ? `・新しい候補 ${s.created}` : "");
+  return `決定の反映 ${s.applied ?? 0}` + (s.failed ? `（反映できず ${s.failed}）` : "") + `・候補 ${s.pushed ?? 0} を送った`;
+}
+
+/** The local side's scheduled rounds (`bw cycle`, ADR 0019): when it last ran, and whether it worked. */
+function Scheduled({ sync }: { sync: MetricsView["sync"] }) {
+  const run = sync.last_run;
+  if (!run) {
+    return (
+      <p className="muted">
+        手元の定期実行はまだ記録がありません。手元で `bw schedule install --url {location.origin}` を実行すると、毎日、取り込み・好みの候補づくり・画面との同期を行い、結果をここに出します（手動なら `bw cycle`）。
+      </p>
+    );
+  }
+  const stale = !sync.last_ok_at || Date.now() - new Date(sync.last_ok_at).getTime() > STALE_MS;
+  return (
+    <>
+      <p>
+        手元の定期実行：最後 {when(run.finished_at)}{" "}
+        <span className={`badge ${run.ok ? "" : "warn"}`}>{run.ok ? "成功" : "失敗あり"}</span>
+        {run.pending_preferences ? (
+          <>
+            {" "}
+            ・ <a href="#/artifact">承認待ちの好み {run.pending_preferences} 件</a>
+          </>
+        ) : null}
+      </p>
+      {stale && (
+        <p className="issues">
+          {sync.last_ok_at ? `${when(sync.last_ok_at)} から` : "まだ一度も"}成功していません。手元の Mac が眠ったままか、エラーが続いているかもしれません。手元で `bw schedule status` とログを確かめてください。
+        </p>
+      )}
+      <ul className="muted">
+        {(Object.keys(STEP_NAMES) as (keyof typeof STEP_NAMES)[])
+          .filter((k) => run.steps[k])
+          .map((k) => (
+            <li key={k}>
+              {STEP_NAMES[k]}：{stepText(k, run.steps[k]!)}
+            </li>
+          ))}
+      </ul>
     </>
   );
 }

@@ -5,8 +5,10 @@ the service verifies it again and keeps it staged. Making it the version used fo
 a separate, explicit step (`activate`), as is going back (`rollback`). ADR 0011.
 
 People sign in to the service with Wagaya ID; this command-line client sends the service's
-token instead (`Authorization: Bearer`), read from BW_SERVICE_TOKEN (never written to files
-or printed). ADR 0014. Plain http is accepted only for localhost (wrangler dev).
+token instead (`Authorization: Bearer`), read from BW_SERVICE_TOKEN, or else from the file
+BW_SERVICE_TOKEN_FILE names (default ~/.config/blog-writer/service-token, which only its owner
+may read). The token is never written to files or printed. ADR 0014. Plain http is accepted
+only for localhost (wrangler dev).
 """
 
 from __future__ import annotations
@@ -22,6 +24,19 @@ from . import artifact
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 TIMEOUT_S = 120
+TOKEN_FILE = Path("~/.config/blog-writer/service-token")
+
+
+def service_token() -> str | None:
+    token = os.environ.get("BW_SERVICE_TOKEN")
+    if token:
+        return token.strip()
+    path = Path(os.environ.get("BW_SERVICE_TOKEN_FILE") or TOKEN_FILE).expanduser()
+    if not path.is_file():
+        return None
+    if path.stat().st_mode & 0o077:
+        raise DeployError(f"{path} can be read by others: chmod 600 it")
+    return path.read_text().strip() or None
 
 
 class DeployError(RuntimeError):
@@ -40,7 +55,7 @@ class Service:
             raise DeployError("the service URL must be https (http only for localhost)")
         self.url = url
         self.headers = {"User-Agent": "blog-writer-cli"}
-        token = os.environ.get("BW_SERVICE_TOKEN")
+        token = service_token()
         if token:
             self.headers["Authorization"] = f"Bearer {token}"
 

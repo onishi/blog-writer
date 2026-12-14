@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { safeReturn } from "../src/auth.ts";
 import { app } from "../src/index.ts";
+import { MCP_DAILY_GENERATIONS } from "../src/oauth.ts";
 
 const [A] = env.FIXTURE_ARTIFACTS;
 const O = "http://localhost";
@@ -23,8 +24,11 @@ beforeAll(async () => {
   await app.request(`${O}/api/artifacts/${A.id}/activate`, { method: "POST" }, env);
 });
 
-/** Register a client, consent (with or without drafts:write) and exchange the code. */
-async function connect(write: boolean, decision = "allow"): Promise<{ token: string; scope: string } & { error?: string | null }> {
+type Level = "read" | "write" | "generate";
+const SCOPE_OF: Record<Level, string> = { read: "blog:read", write: "blog:read drafts:write", generate: "blog:read drafts:write drafts:generate" };
+
+/** Register a client, consent (reading only, writing, or generating too) and exchange the code. */
+async function connect(level: Level, decision = "allow"): Promise<{ token: string; scope: string } & { error?: string | null }> {
   const reg = await SELF.fetch(`${O}/oauth/register`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -38,7 +42,7 @@ async function connect(write: boolean, decision = "allow"): Promise<{ token: str
     response_type: "code",
     client_id,
     redirect_uri: REDIRECT,
-    scope: write ? "blog:read drafts:write" : "blog:read",
+    scope: SCOPE_OF[level],
     state: "st-1",
     code_challenge: challenge,
     code_challenge_method: "S256",
@@ -48,11 +52,13 @@ async function connect(write: boolean, decision = "allow"): Promise<{ token: str
   expect(page.status).toBe(200);
   const html = await page.text();
   expect(html).toContain("テストの AI");
-  expect(html).toContain("新しい下書きを作る");
+  expect(html).toContain("下書きを作る");
+  expect(html).toContain("AI の利用料がかかります");
   const handle = /name="handle" value="([^"]+)"/.exec(html)![1];
   const cookie = page.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
   const form = new URLSearchParams({ handle, decision });
-  if (write) form.set("write", "1");
+  if (level !== "read") form.set("write", "1");
+  if (level === "generate") form.set("generate", "1");
   const done = await SELF.fetch(`${O}/oauth/authorize`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded", Cookie: cookie },
@@ -110,16 +116,17 @@ describe("MCP through the OAuth gateway", () => {
     expect(meta.resource).toBe(`${O}/mcp`);
     const as = (await (await SELF.fetch(`${O}/.well-known/oauth-authorization-server`)).json()) as any;
     expect(as.authorization_endpoint).toBe(`${O}/oauth/authorize`);
-    expect(as.scopes_supported).toEqual(["blog:read", "drafts:write"]);
+    expect(as.scopes_supported).toEqual(["blog:read", "drafts:write", "drafts:generate"]);
   });
 
   it("reads the library and the style with a read-only connection", async () => {
-    const { token, scope } = await connect(false);
+    const { token, scope } = await connect("read");
     expect(scope).toBe("blog:read");
     const list = await rpc(token, "tools/list");
     const names = list.body.result.tools.map((t: any) => t.name);
     expect(names).toEqual(expect.arrayContaining(["search_articles", "get_article", "get_writing_style", "get_writing_context", "analyze_draft", "list_drafts"]));
-    expect(names).not.toContain("create_draft");
+    expect(names).toContain("get_draft");
+    for (const n of ["create_draft", "approve_version", "generate_stage"]) expect(names).not.toContain(n);
 
     const found = await tool(token, "search_articles", { limit: 3 });
     expect(found.data.articles.length).toBe(3);
@@ -142,8 +149,11 @@ describe("MCP through the OAuth gateway", () => {
   });
 
   it("creates a draft only with drafts:write, and stops working once revoked", async () => {
-    const { token, scope } = await connect(true);
+    const { token, scope } = await connect("write");
     expect(scope).toBe("blog:read drafts:write");
+    const names = (await rpc(token, "tools/list")).body.result.tools.map((t: any) => t.name);
+    expect(names).toEqual(expect.arrayContaining(["create_draft", "save_version", "approve_version", "reject_version"]));
+    for (const n of ["generate_stage", "revise_body"]) expect(names).not.toContain(n);
     const made = await tool(token, "create_draft", { theme: "MCP から作った下書き", key_points: ["一つ目"] });
     expect(made.data.url).toBe(`${O}/#/drafts/${made.data.id}`);
     expect(made.data.stage).toBe("plan");
@@ -170,6 +180,53 @@ describe("MCP through the OAuth gateway", () => {
   });
 
   it("sends a denial back to the client", async () => {
-    expect(await connect(false, "deny")).toEqual({ error: "access_denied" });
+    expect(await connect("read", "deny")).toEqual({ error: "access_denied" });
+  });
+
+  it("takes a draft from plan to a revised body with drafts:generate, the author deciding each step", async () => {
+    const { token, scope } = await connect("generate");
+    expect(scope).toBe("blog:read drafts:write drafts:generate");
+    const made = await tool(token, "create_draft", { theme: "MCP で書く記事", key_points: ["朝に公園を歩いた"] });
+    expect(made.data.next).toContain("generate_stage");
+    const id = made.data.id;
+
+    const plans = await tool(token, "generate_stage", { draft_id: id, stage: "plan", candidates: 2 });
+    expect(plans.data.new_version_ids).toHaveLength(2);
+    expect(plans.data.draft.versions.filter((v: any) => v.kind === "plan")).toHaveLength(2);
+    // the outline needs an approved plan
+    expect((await tool(token, "generate_stage", { draft_id: id, stage: "outline" })).error).toBe(true);
+    const [keep, drop] = plans.data.new_version_ids;
+    await tool(token, "reject_version", { draft_id: id, version_id: drop, note: "違う" });
+    expect((await tool(token, "approve_version", { draft_id: id, version_id: keep })).data.stage).toBe("outline");
+
+    const outline = await tool(token, "generate_stage", { draft_id: id, stage: "outline" });
+    await tool(token, "approve_version", { draft_id: id, version_id: outline.data.new_version_ids[0] });
+    const body = await tool(token, "generate_stage", { draft_id: id, stage: "body" });
+    const bid = body.data.new_version_ids[0];
+    const shown = (await tool(token, "get_draft", { id })).data;
+    const bv = shown.versions.find((v: any) => v.id === bid);
+    expect(bv.blocks.length).toBeGreaterThan(1);
+    expect(bv.blocks[0]).toMatchObject({ i: 0, locked: false });
+    expect(shown.versions.some((v: any) => v.id === drop)).toBe(false); // rejected ones are left out
+    await tool(token, "approve_version", { draft_id: id, version_id: bid });
+
+    const revised = await tool(token, "revise_body", { draft_id: id, version_id: bid, start: 0, end: 1, instruction: "もっと短く" });
+    expect(revised.data.draft.versions[0]).toMatchObject({ id: revised.data.version_id, made_by: "partial revision" });
+    const saved = await tool(token, "save_version", { draft_id: id, version_id: revised.data.version_id, markdown: "# 見出し\n\n本人が直した本文。" });
+    expect(saved.data.draft.versions[0]).toMatchObject({ made_by: "edited", actor: "mcp:local" });
+    const done = await tool(token, "approve_version", { draft_id: id, version_id: saved.data.version_id });
+    expect(done.data.stage).toBe("proofread");
+    expect((await tool(token, "save_version", { draft_id: id, version_id: bid })).error).toBe(true); // neither markdown nor content
+
+    // the model's runs from AI connections are capped per day
+    const n = (await env.DB.prepare("SELECT COUNT(*) AS n FROM generations WHERE actor LIKE 'mcp:%'").first<{ n: number }>())!.n;
+    expect(n).toBe(4);
+    const stmt = env.DB.prepare(
+      "INSERT INTO generations (id, draft_id, kind, artifact_id, provider, model, prompt_version, input_hash, refs, actor, created_at) SELECT ?, draft_id, kind, artifact_id, provider, model, prompt_version, input_hash, refs, actor, ? FROM generations WHERE actor LIKE 'mcp:%' LIMIT 1",
+    );
+    await env.DB.batch(Array.from({ length: MCP_DAILY_GENERATIONS - n }, (_, i) => stmt.bind(`gen_fill_${i}`, new Date().toISOString())));
+    const capped = await tool(token, "revise_body", { draft_id: id, version_id: saved.data.version_id, start: 0, end: 1, instruction: "もう一度" });
+    expect(capped.error).toBe(true);
+    expect(capped.text).toContain(`${MCP_DAILY_GENERATIONS} 回まで`);
   });
 });

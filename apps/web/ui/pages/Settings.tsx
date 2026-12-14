@@ -71,7 +71,11 @@ interface Connection {
   created_at: string;
 }
 
-const SCOPE_LABELS: Record<string, string> = { "blog:read": "過去記事・文体・下書きの一覧を読む", "drafts:write": "下書きを作る" };
+const SCOPE_LABELS: Record<string, string> = {
+  "blog:read": "過去記事・文体・下書きを読む",
+  "drafts:write": "下書きを作る・保存・承認",
+  "drafts:generate": "AI で生成・部分修正",
+};
 
 /** MCP clients the author connected (Phase 9): the URL to add, and the grants to revoke. */
 function Connections() {

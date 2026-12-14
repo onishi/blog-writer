@@ -14,15 +14,20 @@ import type { Env } from "./env.ts";
 
 /** Read the article library, the writing style and the drafts. Every token has it. */
 export const READ_SCOPE = "blog:read";
-/** Create drafts. Only when the author ticks it on the consent page. */
+/** Create drafts, save edits, approve or reject versions. Only when the author ticks it. */
 export const WRITE_SCOPE = "drafts:write";
-export const SCOPES = [READ_SCOPE, WRITE_SCOPE];
+/** Have the service's model generate and revise drafts (costs money). Only when ticked; implies write. */
+export const GENERATE_SCOPE = "drafts:generate";
+export const SCOPES = [READ_SCOPE, WRITE_SCOPE, GENERATE_SCOPE];
 
 export interface McpProps {
   iss: string;
   sub: string;
   name: string | null;
 }
+
+/** Generations an AI connection may start in 24 hours (all connections together). */
+export const MCP_DAILY_GENERATIONS = 30;
 
 type Ctx = { Bindings: Env; Variables: { user: User } };
 
@@ -79,7 +84,8 @@ oauthRoutes.get("/authorize", async (c) => {
 
   const d = await helpers.describeConsent(req);
   const { handle, headers } = await helpers.beginConsent(req);
-  const wantsWrite = req.scope.includes(WRITE_SCOPE);
+  const wantsWrite = req.scope.includes(WRITE_SCOPE) || req.scope.includes(GENERATE_SCOPE);
+  const wantsGenerate = req.scope.includes(GENERATE_SCOPE);
   const client = d.clientDomain ? `${esc(d.clientName)}（${esc(d.clientDomain)}）` : `${esc(d.clientName)}`;
   const body = `
     <h1>Blog Writer に接続</h1>
@@ -92,7 +98,9 @@ oauthRoutes.get("/authorize", async (c) => {
     <form method="post">
       <input type="hidden" name="handle" value="${esc(handle)}">
       <label><input type="checkbox" checked disabled> 過去記事・文体プロファイル・下書きの一覧を読む</label>
-      <label><input type="checkbox" name="write" value="1"${wantsWrite ? " checked" : ""}> 新しい下書きを作る（依頼の登録まで。生成・承認・完成は画面で行います）</label>
+      <label><input type="checkbox" name="write" value="1"${wantsWrite ? " checked" : ""}> 下書きを作る・直した版を保存する・版を承認／却下する</label>
+      <label><input type="checkbox" name="generate" value="1"${wantsGenerate ? " checked" : ""}> サービスの AI で企画・構成・本文を生成し、部分修正する（AI の利用料がかかります。1 日 ${MCP_DAILY_GENERATIONS} 回まで。上の許可も付きます）</label>
+      <p class="muted">完成にする・削除する・タイトルを決める・評価するのは、画面だけで行えます。</p>
       <p class="muted">ログイン中：${esc(who.user.name ?? who.user.email ?? who.user.sub)}。接続はあとから取り消せます（設定の「AI との接続」）。</p>
       <div class="row">
         <button class="primary" name="decision" value="allow">許可する</button>
@@ -116,7 +124,8 @@ oauthRoutes.post("/authorize", async (c) => {
       const denied = await helpers.denyConsent(c.req.raw, handle);
       return new Response(null, { status: 302, headers: denied.headers });
     }
-    const scope = form.get("write") === "1" ? SCOPES : [READ_SCOPE];
+    const scope =
+      form.get("generate") === "1" ? [READ_SCOPE, WRITE_SCOPE, GENERATE_SCOPE] : form.get("write") === "1" ? [READ_SCOPE, WRITE_SCOPE] : [READ_SCOPE];
     const approved = await helpers.approveConsent(c.req.raw, handle, { scope });
     const props: McpProps = { iss: who.iss, sub: who.user.sub, name: who.user.name ?? null };
     const { redirectTo } = await helpers.completeAuthorization({

@@ -33,9 +33,9 @@ interface Metrics {
   revisions_kept: number;
 }
 interface MetricsView {
-  drafts: { id: string; theme: string; title: string | null; completed_at: string; learning_excluded: boolean; rating: number | null; difficulty: number | null; metrics: Metrics | null }[];
+  drafts: { id: string; theme: string; title: string | null; completed_at: string; learning_excluded: boolean; rating: number | null; difficulty: number | null; batch: boolean; metrics: Metrics | null }[];
   sync: { cursor: number; pulled_at: string | null; acked_at: string | null; pending: number; last_run: Run | null; last_ok_at: string | null };
-  by: { length: Group[]; difficulty: Group[]; mode: Group[]; artifact: Group[] };
+  by: { length: Group[]; difficulty: Group[]; flow: Group[]; mode: Group[]; artifact: Group[] };
   active_artifact: string | null;
 }
 type Step = { ok: boolean; error?: string; skipped?: string } & Record<string, number | string | boolean | undefined>;
@@ -275,6 +275,8 @@ function Burden({ mode }: { mode: (key: string) => string }) {
   const ms = rows.map((d) => d.metrics!);
   const dist = ms.filter((x) => x.edit_distance != null).map((x) => x.edit_distance!);
   const revs = ms.reduce((a, x) => a + x.revisions, 0);
+  // a draft run in one go took its first plan and outline without a choice: leave it out of those
+  const picked = rows.filter((d) => !d.batch).map((d) => d.metrics!);
   return (
     <>
       <h2>完成した記事</h2>
@@ -284,7 +286,7 @@ function Burden({ mode }: { mode: (key: string) => string }) {
         <>
           <p>
             完成 {rows.length} 件 ・ 書き換えた割合 平均 {dist.length ? `${Math.round((dist.reduce((a, b) => a + b, 0) / dist.length) * 100)}%` : "—"} ・ 企画の初回採用{" "}
-            {pct(ms.filter((x) => x.plan_first).length, ms.length)} ・ 構成の初回採用 {pct(ms.filter((x) => x.outline_first).length, ms.length)} ・ タイトルそのまま{" "}
+            {pct(picked.filter((x) => x.plan_first).length, picked.length)} ・ 構成の初回採用 {pct(picked.filter((x) => x.outline_first).length, picked.length)} ・ タイトルそのまま{" "}
             {pct(ms.filter((x) => x.title_kept).length, ms.length)} ・ 部分修正の採用 {pct(ms.reduce((a, x) => a + x.revisions_kept, 0), revs)}
           </p>
           <p className="muted">書き換えた割合は、AI が最初に書いた本文から完成した本文までに変えた文字の割合（編集距離）。小さいほど直さずに済んでいます。</p>
@@ -352,6 +354,7 @@ function Burden({ mode }: { mode: (key: string) => string }) {
           <p className="muted">完成した記事が増えると、どんな記事で直す手間がかかっているか、成果物を変えて減ったかが分かります。</p>
           <Breakdown title="本文の長さ別" groups={m.data.by.length} name={(k) => k} />
           <Breakdown title="題材の難しさ別" groups={m.data.by.difficulty ?? []} name={(k) => (k === "none" ? "未設定" : DIFFICULTY_LABELS[Number(k)])} />
+          <Breakdown title="書き進め方別" groups={m.data.by.flow ?? []} name={(k) => (k === "batch" ? "まとめて作った" : "1 段階ずつ")} />
           <Breakdown title="書き方のモード別" groups={m.data.by.mode} name={mode} />
           <Breakdown title="学習成果物の版別" groups={m.data.by.artifact} name={(k) => (k === "none" ? "—" : k)} />
         </>

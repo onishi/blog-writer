@@ -185,6 +185,7 @@ export function DraftPage({ id, section }: { id: string; section?: string }) {
         </a>
       </nav>
       <NextStep view={d} sec={sec} href={href} current={(k) => !!current(k)} />
+      <RunAll view={d} onView={apply} />
       <Err error={act.error} />
 
       {sec === "brief" && (
@@ -1583,6 +1584,36 @@ function WholeRewrite(props: { locked: boolean; busy: boolean; error: string | n
 }
 
 /** 次にやること: one clear next action for the page, at its top. */
+/**
+ * 一括生成: the rest of the plan, outline and body in one go, each approved as it comes (one plan
+ * candidate). Offered while no proposals wait for the author, who then proofreads as usual.
+ */
+function RunAll({ view: d, onView }: { view: View; onView: (v: View) => void }) {
+  const act = useAction();
+  const stage = d.stage as string;
+  if (stage !== "plan" && stage !== "outline" && stage !== "body") return null;
+  if (d.versions.some((v) => v.kind === stage && v.status === "proposed" && !v.stale && !v.approved)) return null;
+  const rest = (["plan", "outline", "body"] as const).slice(["plan", "outline", "body"].indexOf(stage)).map((k) => STAGE_LABELS[k]);
+  return (
+    <div className="row run-all">
+      <button
+        disabled={act.busy}
+        onClick={() =>
+          act.run(async () => {
+            const r = await api<{ draft: View }>(`/drafts/${d.id}/run`, { body: {} });
+            onView(r.draft);
+            location.hash = `#/drafts/${d.id}/body`;
+          })
+        }
+      >
+        {act.busy ? `${rest.join("・")}を作っています…` : `${rest.join(" → ")}をまとめて作る`}
+      </button>
+      <span className="muted">確かめずに AI の案をそのまま決めて、本文の校正から始めます（企画は 1 案だけ）。あとから戻って作り直せます。</span>
+      <Err error={act.error} />
+    </div>
+  );
+}
+
 function NextStep(props: { view: View; sec: string; href: (k: any) => string; current: (k: Kind) => boolean }) {
   const { view: d, sec, href } = props;
   const card = (text: string, sub: string | null, action?: { href: string; label: string }, done = false) => (

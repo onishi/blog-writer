@@ -534,6 +534,35 @@ describe("feedback sync and metrics (Phase 7)", () => {
     expect((await pull(base)).body.events.map((e: any) => e.type)).not.toContain("difficulty");
   });
 
+  it("runs a draft to its body in one go, marking the approvals as automatic", async () => {
+    const d = (await post("/drafts", brief)).body;
+    const r = await post(`/drafts/${d.id}/run`);
+    expect(r.status).toBe(200);
+    expect(r.body.steps.map((s: any) => s.kind)).toEqual(["plan", "outline", "body"]);
+    expect(r.body.draft.stage).toBe("proofread");
+    expect(versionsOf(r.body.draft, "plan")).toHaveLength(1); // one candidate, not three
+    const approvals = await env.DB.prepare("SELECT note FROM draft_events WHERE draft_id = ? AND action = 'approve'").bind(d.id).all<{ note: string }>();
+    expect(approvals.results.map((x) => x.note)).toEqual([drafts.AUTO_APPROVAL, drafts.AUTO_APPROVAL, drafts.AUTO_APPROVAL]);
+    // nothing left to run: it stops before proofreading
+    expect((await post(`/drafts/${d.id}/run`)).body.steps).toEqual([]);
+
+    // from the middle: the author's own plan stays, and only the rest is generated
+    const e = (await post("/drafts", brief)).body;
+    const plans = (await post(`/drafts/${e.id}/plan/generate`)).body.version_ids;
+    // proposals the author has not decided on are theirs
+    expect((await post(`/drafts/${e.id}/run`)).status).toBe(409);
+    await post(`/drafts/${e.id}/versions/${plans[2]}/approve`);
+    const r2 = await post(`/drafts/${e.id}/run`);
+    expect(r2.body.steps.map((s: any) => s.kind)).toEqual(["outline", "body"]);
+    expect(r2.body.draft.approved.plan).toBe(plans[2]);
+
+    // the dashboard tells the batch drafts apart
+    await post(`/drafts/${d.id}/complete`);
+    const m = (await json("/metrics")).body;
+    expect(m.drafts.find((x: any) => x.id === d.id).batch).toBe(true);
+    expect(m.by.flow.map((g: any) => g.key)).toContain("batch");
+  });
+
   it("pages the log", async () => {
     const base = (await pull(0)).body.events.at(-1)?.seq ?? 0;
     await finished();

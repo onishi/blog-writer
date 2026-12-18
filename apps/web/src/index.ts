@@ -229,6 +229,7 @@ api.post("/drafts/:id/:kind{plan|outline|body}/generate", async (c) => {
   const r = await drafts.generate(c.env, provider(c.env), c.req.param("id"), c.req.param("kind") as Kind, b ?? {}, actor(c));
   return c.json(r, 201);
 });
+api.post("/drafts/:id/run", async (c) => c.json(await drafts.run(c.env, provider(c.env), c.req.param("id"), actor(c))));
 api.post("/drafts/:id/versions/:vid/edit", async (c) => {
   const b = await body<{ content: unknown }>(c);
   return c.json(await drafts.edit(c.env, c.req.param("id"), c.req.param("vid"), b.content, actor(c)), 201);

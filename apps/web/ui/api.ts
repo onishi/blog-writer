@@ -53,6 +53,9 @@ export const ASPECTS: Record<string, string> = {
   logic: "論理展開",
 };
 
+/** 題材の難しさ, 1–3 (index 0 unused). */
+export const DIFFICULTY_LABELS = ["", "書き慣れた題材", "ふつう", "難しい題材"];
+
 export const STAGE_LABELS: Record<string, string> = {
   plan: "企画",
   outline: "構成",

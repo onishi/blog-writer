@@ -597,7 +597,7 @@ export async function edit(env: Env, id: string, vid: string, content: unknown, 
 }
 
 /** Approve a version: it becomes the one the next stage is built from. Only current ones. */
-export async function approve(env: Env, id: string, vid: string, actor: string | null) {
+export async function approve(env: Env, id: string, vid: string, actor: string | null, note: string | null = null) {
   const d = await row(env, id);
   const v = await version(env, id, vid);
   if (v.status === "rejected") throw new RegistryError(`${vid} was rejected; edit it to make a new version`);
@@ -614,10 +614,35 @@ export async function approve(env: Env, id: string, vid: string, actor: string |
       d.brief_rev,
       d[col],
     ),
-    event(env, id, "approve", vid, actor),
+    event(env, id, "approve", vid, actor, note),
   ]);
   if (!res[0].meta.changes) throw new RegistryError("the draft changed meanwhile; reload and try again");
   return view(env, id);
+}
+
+/** The note on an approval the batch mode made: the author did not pick it. */
+export const AUTO_APPROVAL = JSON.stringify({ auto: true });
+
+/**
+ * 一括生成 (Phase 9): from where the draft is, generate the plan (one candidate), the outline and
+ * the body, approving each as it comes, and stop before proofreading. Asked for by the author, so
+ * the approvals are theirs, but marked as automatic. A stage with proposals the author has not
+ * decided on is left to them. If a step fails, what was done stays; running again goes on.
+ */
+export async function run(env: Env, llm: Provider, id: string, actor: string | null) {
+  const steps: { kind: Kind; generation_id: string; version_id: string }[] = [];
+  for (;;) {
+    const v = await view(env, id);
+    if (v.stage !== "plan" && v.stage !== "outline" && v.stage !== "body") return { steps, draft: v };
+    const kind: Kind = v.stage;
+    if (!steps.length && v.versions.some((x) => x.kind === kind && x.status === "proposed" && !x.stale && !x.approved)) {
+      throw new RegistryError(`decide on the ${kind} proposals first: approve or reject them`, 409);
+    }
+    if (steps.some((s) => s.kind === kind)) throw new Error(`the ${kind} did not become current`); // never loop
+    const g = await generate(env, llm, id, kind, kind === "plan" ? { candidates: 1 } : {}, actor);
+    await approve(env, id, g.version_ids[0], actor, AUTO_APPROVAL);
+    steps.push({ kind, generation_id: g.generation_id, version_id: g.version_ids[0] });
+  }
 }
 
 export async function reject(env: Env, id: string, vid: string, actor: string | null, note: string | null = null) {
@@ -998,9 +1023,14 @@ export async function consistency(env: Env, llm: Provider, id: string, vid: stri
 /** Proofreading burden per completed draft, the sync state and the active artifact (Phase 7-D). */
 async function burden(env: Env, id: string) {
   const v = await view(env, id);
+  const auto = await env.DB.prepare("SELECT COUNT(*) AS n FROM draft_events WHERE draft_id = ? AND action = 'approve' AND note = ?")
+    .bind(id, AUTO_APPROVAL)
+    .first<{ n: number }>();
   return {
     id,
     theme: v.brief.theme,
+    // some stage was approved by the batch mode: its first adoption says nothing about the plan
+    batch: (auto?.n ?? 0) > 0,
     title: v.title,
     artifact_id: v.artifact_id,
     completed_at: v.completed!.at,
@@ -1024,6 +1054,7 @@ export async function metrics(env: Env) {
     // the burden by length, by how hard the subject was, by writing mode and by the artifact
     by: {
       length: LENGTH_ORDER.flatMap((k) => byLength.filter((g) => g.key === k)),
+      flow: breakdown(drafts, (d) => (d.batch ? "batch" : "staged")),
       difficulty: ["1", "2", "3", "none"].flatMap((k) => byDifficulty.filter((g) => g.key === k)),
       mode: breakdown(drafts, (d) => (d.mode == null ? "auto" : String(d.mode))),
       artifact: breakdown(drafts, (d) => d.artifact_id ?? "none"),

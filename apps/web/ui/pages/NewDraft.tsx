@@ -6,6 +6,7 @@ import { BriefForm } from "./BriefForm.tsx";
 export function NewDraft() {
   const [chosen, setChosen] = useState<Pick[]>(picks.get());
   const act = useAction();
+  const [batch, setBatch] = useState(false);
   return (
     <>
       <h1>新しい下書き</h1>
@@ -17,16 +18,23 @@ export function NewDraft() {
           picks.set(p);
           setChosen(p);
         }}
-        submit="下書きを作って企画へ進む"
+        submit={batch ? "下書きを作って本文までまとめて作る" : "下書きを作って企画へ進む"}
         busy={act.busy}
         onSubmit={(v) =>
           act.run(async () => {
             const d = await api<{ id: string }>("/drafts", { body: v });
             picks.set([]);
-            go(`/drafts/${d.id}`);
+            if (batch) {
+              await api(`/drafts/${d.id}/run`, { body: {} }).catch(() => null); // the draft page shows where it stopped
+              go(`/drafts/${d.id}/body`);
+            } else go(`/drafts/${d.id}`);
           })
         }
       />
+      <label className="option">
+        <input type="checkbox" checked={batch} onChange={(e) => setBatch(e.target.checked)} />
+        企画・構成を確かめずに、本文までまとめて作る <span className="muted">（企画は 1 案。あとから戻って作り直せます）</span>
+      </label>
       <Err error={act.error} />
       </div>
     </>

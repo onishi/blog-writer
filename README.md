@@ -358,10 +358,11 @@ API を直接呼ぶ場合は次のとおりです。
 | 構成を出す（承認した企画から） | `POST /api/drafts/ID/outline/generate` |
 | 本文を書く（承認した企画と構成から） | `POST /api/drafts/ID/body/generate` |
 | 承認・却下・編集（編集は新しい版になる） | `POST /api/drafts/ID/versions/VID/approve`・`reject`・`edit` |
+| 残りの段階をまとめて作る（企画 1 案 → 構成 → 本文を出してそのまま承認し、校正の手前で止まる） | `POST /api/drafts/ID/run` |
 | 依頼を変える（それまでの版は「古い」になる） | `PUT /api/drafts/ID/brief` |
 | 状態・各版・生成の記録を見る／削除する | `GET`／`DELETE /api/drafts/ID` |
 
-- 承認していない段階からは次を作りません。上流を変えると下流は「古い」と表示され、消えも上書きもされません。詳しくは [docs/adr/0012-drafts-and-staged-generation.md](docs/adr/0012-drafts-and-staged-generation.md) にあります。
+- 承認していない段階からは次を作りません。まとめて作るときだけ、出た案をそのまま承認します（記録に自動の印が付きます。[docs/adr/0020-batch-generation.md](docs/adr/0020-batch-generation.md)）。上流を変えると下流は「古い」と表示され、消えも上書きもされません。詳しくは [docs/adr/0012-drafts-and-staged-generation.md](docs/adr/0012-drafts-and-staged-generation.md) にあります。
 - LLM は Gemini を使います。手元で試すときは、`AUTH_MODE=local`・`GEMINI_API_KEY=…` を Git の外のファイルに書いて `npm run dev -- --env-file <そのファイル>` で渡すか、`.dev.vars` に `LLM_PROVIDER=fake` と書いて LLM を呼ばずに試します。Cloudflare では `wrangler secret put GEMINI_API_KEY` で置きます。
 - 生成のたびに、依頼・承認済みの企画と構成・参考記事の抜粋が Gemini に送られます。
 - `options` は `use_profile`（文体プロファイルを使うか）、`mode`（書き方のモード）、`pinned`（`[[記事 ID, [観点]]]`、指定の参考記事）、`years`（`[から, まで]`、自動で選ぶ参考記事の年の範囲。`null` で全期間）です。

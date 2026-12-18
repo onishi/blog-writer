@@ -82,6 +82,7 @@ interface DraftRow {
   rating: number | null;
   rating_note: string | null;
   rated_at: string | null;
+  difficulty: number | null;
 }
 
 interface VersionRow {
@@ -268,6 +269,7 @@ export async function view(env: Env, id: string) {
     title_set: d.title != null,
     learning_excluded: !!d.learning_excluded,
     rating: d.rating == null ? null : { score: d.rating, note: d.rating_note, at: d.rated_at },
+    difficulty: d.difficulty,
     versions: shown,
     generations: gens.results.map((g) => ({ ...g, refs: JSON.parse(g.refs as string) })),
     created_by: d.created_by,
@@ -780,6 +782,23 @@ export async function setRating(env: Env, id: string, input: { score?: unknown; 
   return view(env, id);
 }
 
+/**
+ * 題材の難しさ: how hard the subject was, 1 (familiar) to 3 (hard), as the author judges it; null
+ * takes it back. Any draft may have it: it is of the subject, so it stays when un-completed.
+ */
+export async function setDifficulty(env: Env, id: string, input: { difficulty?: unknown }, actor: string | null) {
+  await row(env, id);
+  const x = input.difficulty;
+  if (x !== null && !(Number.isInteger(x) && (x as number) >= 1 && (x as number) <= 3)) {
+    throw new RegistryError("difficulty must be 1, 2 or 3, or null", 400);
+  }
+  await env.DB.batch([
+    env.DB.prepare("UPDATE drafts SET difficulty = ?, updated_at = ? WHERE id = ?").bind(x, now(), id),
+    event(env, id, "difficulty", null, actor, JSON.stringify({ difficulty: x })),
+  ]);
+  return view(env, id);
+}
+
 /** 本人らしさ of completed articles, per artifact they were written with. */
 export async function ratings(env: Env) {
   const rows = await env.DB.prepare(
@@ -823,6 +842,7 @@ export async function feedback(env: Env, id: string) {
     final_markdown: finished ? (finished.content as { markdown: string }).markdown : null,
     learning_excluded: v.learning_excluded,
     rating: v.rating,
+    difficulty: v.difficulty,
     metrics: draftMetrics(v as unknown as Parameters<typeof draftMetrics>[0]),
     versions: v.versions.map(({ approved, stale, ...x }) => ({ ...x, approved, stale })),
     events: events.results.map((e) => ({ ...e, note: parseNote(e.note as string | null) })),
@@ -986,6 +1006,7 @@ async function burden(env: Env, id: string) {
     completed_at: v.completed!.at,
     learning_excluded: v.learning_excluded,
     rating: v.rating?.score ?? null,
+    difficulty: v.difficulty,
     mode: v.options.mode,
     metrics: draftMetrics(v as unknown as Parameters<typeof draftMetrics>[0]),
   };
@@ -997,11 +1018,13 @@ export async function metrics(env: Env) {
   for (const { id } of done.results) drafts.push(await burden(env, id));
   const a = await registry.active(env);
   const byLength = breakdown(drafts, (_, m) => lengthBand(m.body_chars));
+  const byDifficulty = breakdown(drafts, (d) => (d.difficulty == null ? "none" : String(d.difficulty)));
   return {
     drafts,
-    // the burden by length, by writing mode and by the artifact the draft was written with
+    // the burden by length, by how hard the subject was, by writing mode and by the artifact
     by: {
       length: LENGTH_ORDER.flatMap((k) => byLength.filter((g) => g.key === k)),
+      difficulty: ["1", "2", "3", "none"].flatMap((k) => byDifficulty.filter((g) => g.key === k)),
       mode: breakdown(drafts, (d) => (d.mode == null ? "auto" : String(d.mode))),
       artifact: breakdown(drafts, (d) => d.artifact_id ?? "none"),
     },

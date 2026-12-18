@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { STAGE_LABELS } from "../api.ts";
+import { DIFFICULTY_LABELS, STAGE_LABELS } from "../api.ts";
 import { Err, useApi } from "../hooks.tsx";
 import { EvaluationView } from "./Evaluation.tsx";
 import { PreferenceReview } from "./Preferences.tsx";
@@ -33,9 +33,9 @@ interface Metrics {
   revisions_kept: number;
 }
 interface MetricsView {
-  drafts: { id: string; theme: string; title: string | null; completed_at: string; learning_excluded: boolean; rating: number | null; metrics: Metrics | null }[];
+  drafts: { id: string; theme: string; title: string | null; completed_at: string; learning_excluded: boolean; rating: number | null; difficulty: number | null; metrics: Metrics | null }[];
   sync: { cursor: number; pulled_at: string | null; acked_at: string | null; pending: number; last_run: Run | null; last_ok_at: string | null };
-  by: { length: Group[]; mode: Group[]; artifact: Group[] };
+  by: { length: Group[]; difficulty: Group[]; mode: Group[]; artifact: Group[] };
   active_artifact: string | null;
 }
 type Step = { ok: boolean; error?: string; skipped?: string } & Record<string, number | string | boolean | undefined>;
@@ -324,6 +324,7 @@ function Burden({ mode }: { mode: (key: string) => string }) {
                 <th>版の数</th>
                 <th>部分修正（採用／全部）</th>
                 <th>本人らしさ</th>
+                <th>題材の難しさ</th>
               </tr>
             </thead>
             <tbody>
@@ -342,6 +343,7 @@ function Burden({ mode }: { mode: (key: string) => string }) {
                     {d.metrics!.revisions_kept}／{d.metrics!.revisions}
                   </td>
                   <td>{d.rating == null ? <a className="muted" href={`#/drafts/${d.id}/finish`}>未評価</a> : `${d.rating} / 5`}</td>
+                  <td>{d.difficulty == null ? <a className="muted" href={`#/drafts/${d.id}/finish`}>未設定</a> : DIFFICULTY_LABELS[d.difficulty]}</td>
                 </tr>
               ))}
             </tbody>
@@ -349,6 +351,7 @@ function Burden({ mode }: { mode: (key: string) => string }) {
           <h2>内訳</h2>
           <p className="muted">完成した記事が増えると、どんな記事で直す手間がかかっているか、成果物を変えて減ったかが分かります。</p>
           <Breakdown title="本文の長さ別" groups={m.data.by.length} name={(k) => k} />
+          <Breakdown title="題材の難しさ別" groups={m.data.by.difficulty ?? []} name={(k) => (k === "none" ? "未設定" : DIFFICULTY_LABELS[Number(k)])} />
           <Breakdown title="書き方のモード別" groups={m.data.by.mode} name={mode} />
           <Breakdown title="学習成果物の版別" groups={m.data.by.artifact} name={(k) => (k === "none" ? "—" : k)} />
         </>

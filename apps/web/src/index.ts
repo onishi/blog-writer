@@ -186,6 +186,7 @@ api.put("/drafts/:id/title", async (c) => c.json(await drafts.setTitle(c.env, c.
 api.get("/drafts/:id/feedback", async (c) => c.json(await drafts.feedback(c.env, c.req.param("id"))));
 api.post("/drafts/:id/uncomplete", async (c) => c.json(await drafts.uncomplete(c.env, c.req.param("id"), actor(c))));
 api.put("/drafts/:id/rating", async (c) => c.json(await drafts.setRating(c.env, c.req.param("id"), (await body<{ score?: unknown; note?: unknown }>(c)) ?? {}, actor(c))));
+api.put("/drafts/:id/difficulty", async (c) => c.json(await drafts.setDifficulty(c.env, c.req.param("id"), (await body<{ difficulty?: unknown }>(c)) ?? {}, actor(c))));
 api.put("/drafts/:id/learning", async (c) => c.json(await drafts.setLearning(c.env, c.req.param("id"), await body(c), actor(c))));
 api.get("/metrics", async (c) => c.json(await drafts.metrics(c.env)));
 api.get("/sync/feedback", async (c) => c.json(await sync.pull(c.env, Number(c.req.query("after") ?? 0), Number(c.req.query("limit") ?? sync.MAX_PULL))));

@@ -3,7 +3,7 @@ import { blockAt, chapterRange, headingLevel, joinBlocks, spliceBlocks, splitBlo
 import { type BlockOp, diffBlocks } from "../../../../packages/writing-engine/diff.ts";
 import { toHatena } from "../../../../packages/writing-engine/hatena.ts";
 import { MarkdownBlock } from "../Markdown.tsx";
-import { api, ASPECTS, type Pick, picks, seenDrafts, STAGE_LABELS } from "../api.ts";
+import { api, ASPECTS, DIFFICULTY_LABELS, type Pick, picks, seenDrafts, STAGE_LABELS } from "../api.ts";
 import { Err, useAction, useApi } from "../hooks.tsx";
 import { type Format, FORMATS, useSettings } from "../settings.tsx";
 import { BriefForm, type BriefValue, MemoField } from "./BriefForm.tsx";
@@ -75,6 +75,7 @@ interface View {
   title_set: boolean;
   learning_excluded: boolean;
   rating: { score: number; note: string | null; at: string } | null;
+  difficulty: number | null;
   updated_at: string;
 }
 
@@ -1307,6 +1308,7 @@ function Finish({ view, onView }: { view: View; onView: (v: View) => void }) {
             ✓ 完成にする
           </button>
         )}
+        <DifficultyEditor view={view} onView={onView} />
         <h2>3. ブログに貼る</h2>
         <div className="row">
           <FormatToggle format={format} onChange={setFormat} />
@@ -1388,6 +1390,32 @@ function RatingEditor({ view, onView }: { view: View; onView: (v: View) => void 
           </button>
         </div>
       )}
+      <Err error={act.error} />
+    </div>
+  );
+}
+
+/**
+ * 題材の難しさ: how hard the subject was, as the author judges it. The proofreading burden is
+ * broken down by it on the dashboard, so a hard subject does not read as a worse artifact.
+ */
+function DifficultyEditor({ view, onView }: { view: View; onView: (v: View) => void }) {
+  const act = useAction();
+  const put = (difficulty: number | null) => act.run(async () => onView(await api(`/drafts/${view.id}/difficulty`, { method: "PUT", body: { difficulty } })));
+  return (
+    <div className="rating">
+      <h3>
+        題材の難しさ <span className="tag-optional">任意</span>
+      </h3>
+      <p className="muted">仕上がりではなく、題材そのものについて。調べものや考えの整理が多いものは「難しい」です。校正の手間を難しさ別に比べるのに使います。</p>
+      <div className="rating-scale" role="radiogroup" aria-label="題材の難しさ">
+        {[1, 2, 3].map((n) => (
+          <button key={n} role="radio" aria-checked={view.difficulty === n} className={view.difficulty === n ? "picked" : ""} disabled={act.busy} onClick={() => put(view.difficulty === n ? null : n)}>
+            <b>{n}</b>
+            <span>{DIFFICULTY_LABELS[n]}</span>
+          </button>
+        ))}
+      </div>
       <Err error={act.error} />
     </div>
   );

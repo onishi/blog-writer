@@ -512,6 +512,28 @@ describe("feedback sync and metrics (Phase 7)", () => {
     expect((await rate({ score: 3 })).status).toBe(409);
   });
 
+  it("breaks the burden down by how hard the subject was", async () => {
+    const base = (await pull(0)).body.events.at(-1)?.seq ?? 0;
+    const hard = await finished();
+    const unset = await finished();
+    const set = (id: string, data: unknown) => json(`/drafts/${id}/difficulty`, { method: "PUT", body: JSON.stringify(data) });
+    expect((await set(hard, { difficulty: 4 })).status).toBe(400);
+    expect((await set(hard, { difficulty: "3" })).status).toBe(400);
+    expect((await set(hard, { difficulty: 3 })).body.difficulty).toBe(3);
+    const m = (await json("/metrics")).body;
+    expect(m.drafts.find((d: any) => d.id === hard).difficulty).toBe(3);
+    expect(m.drafts.find((d: any) => d.id === unset).difficulty).toBeNull();
+    const keys = m.by.difficulty.map((g: any) => g.key);
+    expect(keys).toContain("3");
+    expect(keys.indexOf("3")).toBeLessThan(keys.indexOf("none")); // easy to hard, then the unset
+    expect((await json(`/drafts/${hard}/feedback`)).body.difficulty).toBe(3);
+    // it is of the subject: un-completing keeps it, and it does not go to the learning log
+    await post(`/drafts/${hard}/uncomplete`);
+    expect((await json(`/drafts/${hard}`)).body.difficulty).toBe(3);
+    expect((await set(hard, { difficulty: null })).body.difficulty).toBeNull();
+    expect((await pull(base)).body.events.map((e: any) => e.type)).not.toContain("difficulty");
+  });
+
   it("pages the log", async () => {
     const base = (await pull(0)).body.events.at(-1)?.seq ?? 0;
     await finished();

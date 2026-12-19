@@ -7,7 +7,7 @@
 
 ## できること（Phase 4 まで）
 
-- はてなブログのエクスポートファイルの取り込み（何度実行しても重複しません）
+- はてなブログのエクスポートファイルと、Markdown ファイルのフォルダ（Zenn・Qiita・Hugo・Jekyll など）の取り込み（何度実行しても重複しません）
 - 本文の正規化：引用・コード・埋め込み・定型フッターを本人の文章から分けます
 - 学習用・検証用・テスト用への記事の分割（似た記事は同じ側に入ります）
 - 文体の分析：記事ごとの特徴、文体のクラスタ、時期とモードに分けた文体プロファイル
@@ -57,6 +57,14 @@ bw status
    ```
 
    フッターは複数の記事の末尾に繰り返し出てくる段落から自動で見つけます。見つからない定型文は `--footer-pattern '正規表現'` で指定できます。
+
+   記事を Markdown ファイルで持っている場合（Zenn・Qiita CLI・Hugo・Jekyll・Obsidian など）は、フォルダを渡します。はてなブログと両方取り込むこともできます。
+
+   ```sh
+   bw import ~/src/zenn-content/articles --url-pattern 'https://zenn.dev/<ユーザー名>/articles/{slug}'
+   ```
+
+   1 ファイル 1 記事です。タイトル・日時・タグ・下書きかどうかは front matter（YAML か TOML）から読みます。`draft: true`・`published: false`・`private: true` の記事は下書きとして、学習に使いません。読み方の詳細は [docs/adr/0021-markdown-import.md](docs/adr/0021-markdown-import.md) にあります。
 
 3. Gemini の API キーを設定します。キーは [Google AI Studio](https://aistudio.google.com/apikey) で作れます。
 
@@ -383,7 +391,7 @@ API を直接呼ぶ場合は次のとおりです。
 
 | コマンド | 内容 |
 |---|---|
-| `bw import FILE` | はてなブログのエクスポートを取り込む |
+| `bw import FILE` | はてなブログのエクスポートか、Markdown ファイルのフォルダを取り込む（フォルダなら Markdown。`--format` で指定もできる。`--url-pattern` で記事の URL） |
 | `bw split` | 学習・検証・テストに分ける（一度決まった記事の分割は変わらない） |
 | `bw make-eval-tasks` | 検証用の記事から執筆依頼を作る（本人の文章が 300 字未満の記事は使わない。`--min-chars` で変更。`--source train-loo` で学習用の記事から） |
 | `bw baseline` | 通常の LLM で記事を生成する |

@@ -68,13 +68,16 @@ def _print(obj) -> None:
 
 
 def cmd_import(args, conn) -> int:
-    result = importer.import_hatena(
-        conn,
-        args.file,
-        blog_url=args.blog_url,
-        name=args.name,
-        footer_patterns=args.footer_pattern,
-    )
+    fmt = args.format
+    if fmt == "auto":
+        fmt = "markdown" if Path(args.file).is_dir() else "hatena"
+    if fmt == "hatena" and args.url_pattern:
+        raise SystemExit("--url-pattern is for a Markdown folder; Hatena entries use --blog-url")
+    common = dict(blog_url=args.blog_url, name=args.name, footer_patterns=args.footer_pattern)
+    if fmt == "markdown":
+        result = importer.import_markdown(conn, args.file, url_pattern=args.url_pattern, **common)
+    else:
+        result = importer.import_hatena(conn, args.file, **common)
     _print(result.as_dict())
     return 1 if result.failed else 0
 
@@ -978,9 +981,21 @@ def build_parser() -> argparse.ArgumentParser:
         )
         sp.add_argument("--max-calls", type=int, help="stop after this many LLM calls")
 
-    sp = sub.add_parser("import", help="import a Hatena Blog export (MT format)")
-    sp.add_argument("file")
+    sp = sub.add_parser(
+        "import", help="import a Hatena Blog export (MT format) or a folder of Markdown files"
+    )
+    sp.add_argument("file", help="the export file, or a folder of .md files")
+    sp.add_argument(
+        "--format",
+        choices=("auto", "hatena", "markdown"),
+        default="auto",
+        help="auto: a folder is Markdown, a file is a Hatena export",
+    )
     sp.add_argument("--blog-url", help="e.g. https://example.hatenablog.com")
+    sp.add_argument(
+        "--url-pattern",
+        help="Markdown: article URL, with {slug} or {path}, e.g. https://zenn.dev/me/articles/{slug}",
+    )
     sp.add_argument("--name")
     sp.add_argument(
         "--footer-pattern",

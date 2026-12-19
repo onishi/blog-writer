@@ -20,7 +20,7 @@ import re
 from collections import Counter
 from html.parser import HTMLParser
 
-NORMALIZER_VERSION = "norm-2"
+NORMALIZER_VERSION = "norm-3"
 
 OWN_KINDS = frozenset({"heading", "paragraph", "list", "footnote"})
 
@@ -209,6 +209,8 @@ def html_to_segments(html: str) -> list[dict]:
 
 
 _MD_INLINE = [
+    (re.compile(r"\[\^[^\]]+\]"), ""),  # footnote references
+    (re.compile(r"<!--.*?-->"), ""),
     (re.compile(r"!\[([^\]]*)\]\([^)]*\)"), r"\1"),
     (re.compile(r"\[([^\]]+)\]\([^)]*\)"), r"\1"),
     (re.compile(r"(\*\*|__)(.+?)\1"), r"\2"),
@@ -223,8 +225,17 @@ def _md_inline(text: str) -> str:
     return text
 
 
+_MD_IMAGE = re.compile(r"!\[[^\]]*\]\(\s*<?([^)\s>]*)>?[^)]*\)")
+_MD_EMBED = re.compile(r"@\[[\w-]+\]\((\S+?)\)|\{\{<\s*[\w-]+\s+(\S+?)\s*>\}\}")  # Zenn, Hugo
+_MD_HTML_EMBED = re.compile(r"<(iframe|script|video|audio|object|blockquote|figure|div)\b", re.I)
+_MD_ADMONITION = re.compile(r"^:::+\s*[\w-]*.*$")  # Zenn / Qiita :::message, :::note, :::details
+
+
 def markdown_to_segments(md: str) -> list[dict]:
-    """Segment Markdown (used for generated drafts) with the same kinds as HTML."""
+    """Segment Markdown with the same kinds as HTML: generated drafts, and articles imported
+    from a Markdown folder (Zenn, Qiita, Hugo, Jekyll). Images, embeds and raw HTML blocks are
+    embeds; tables are tables; footnote definitions are footnotes. The fences of :::message
+    blocks are dropped and their text kept: it is the author's own."""
     segments: list[dict] = []
     heading_path: list[tuple[int, str]] = []
     para: list[str] = []
@@ -247,7 +258,46 @@ def markdown_to_segments(md: str) -> list[dict]:
     while i < len(lines):
         line = lines[i]
         stripped = line.strip()
-        if stripped.startswith("```") or stripped.startswith("~~~"):
+        if stripped.startswith("<!--"):
+            flush()
+            while i < len(lines) and "-->" not in lines[i]:
+                i += 1
+        elif _MD_ADMONITION.match(stripped):
+            flush()
+        elif stripped.startswith("|"):
+            flush()
+            rows = []
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                cells = [c.strip() for c in lines[i].strip().strip("|").split("|")]
+                if not all(re.fullmatch(r":?-+:?", c) for c in cells if c):
+                    rows.append(" ".join(_md_inline(c) for c in cells if c))
+                i += 1
+            text = _clean("\n".join(rows))
+            if text:
+                segments.append({"kind": "table", "text": text, "heading_path": path()})
+            continue
+        elif (m := _MD_IMAGE.fullmatch(stripped)) or (m := _MD_EMBED.fullmatch(stripped)):
+            flush()
+            src = next((g for g in m.groups() if g), None)
+            segments.append({"kind": "embed", "text": "", "src": src, "heading_path": path()})
+        elif _MD_HTML_EMBED.match(stripped):
+            flush()
+            block = []
+            while i < len(lines) and lines[i].strip():
+                block.append(lines[i])
+                i += 1
+            text = _clean(re.sub(r"<[^>]+>", " ", "\n".join(block)))
+            src = re.search(r"\bsrc=[\"']([^\"']+)", "\n".join(block))
+            segments.append(
+                {"kind": "embed", "text": text, "src": src and src.group(1), "heading_path": path()}
+            )
+            continue
+        elif m := re.match(r"^\[\^[^\]]+\]:\s*(.*)$", stripped):
+            flush()
+            text = _clean(_md_inline(m.group(1)))
+            if text:
+                segments.append({"kind": "footnote", "text": text, "heading_path": path()})
+        elif stripped.startswith("```") or stripped.startswith("~~~"):
             flush()
             fence = stripped[:3]
             body = []

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockAt, blockKey, chapterRange, joinBlocks, spliceBlocks, splitBlocks } from "../../../packages/writing-engine/blocks.ts";
+import { blockAt, blockKey, carryBlockIds, chapterRange, joinBlocks, moveBlocks, moveTarget, spliceBlocks, splitBlocks } from "../../../packages/writing-engine/blocks.ts";
 
 describe("blocks", () => {
   it("splits at blank lines, keeps headings apart and code fences whole", () => {
@@ -61,5 +61,36 @@ describe("burden breakdown", () => {
       { key: "b", n: 1, edit_distance: 0.5, proofread_minutes: 5, revisions_kept: null },
     ]);
     expect([lengthBand(1499), lengthBand(1500), lengthBand(9999)]).toEqual(["〜1500字", "1500〜4000字", "4000字〜"]);
+  });
+
+  it("moves a range up or down", () => {
+    const x = ["a", "b", "c", "d", "e"];
+    expect(moveBlocks(x, 2, 4, 0)).toEqual(["c", "d", "a", "b", "e"]);
+    expect(moveBlocks(x, 0, 2, 5)).toEqual(["c", "d", "e", "a", "b"]);
+    expect(moveBlocks(x, 1, 2, 3)).toEqual(["a", "c", "b", "d", "e"]);
+  });
+
+  it("moves a paragraph one block and a heading with its chapter", () => {
+    const b = ["前置き", "## 一", "a", "### 一の一", "b", "## 二", "c", "# 終", "d"];
+    expect(moveTarget(b, 0, -1)).toBeNull();
+    expect(moveTarget(b, 2, -1)).toEqual([2, 3, 1]); // above its heading: into the previous chapter
+    expect(moveTarget(b, 2, 1)).toEqual([2, 3, 4]);
+    expect(moveTarget(b, 5, -1)).toEqual([5, 7, 1]); // 二 hops over 一 with its sub-chapter
+    expect(moveTarget(b, 1, 1)).toEqual([1, 5, 7]);
+    expect(moveTarget(b, 3, -1)).toEqual([3, 5, 2]); // no sibling above: one block
+    expect(moveTarget(b, 7, 1)).toBeNull();
+    expect(moveTarget(b, 8, 1)).toBeNull();
+  });
+
+  it("carries block IDs to a version made from another", () => {
+    const fresh = (j: number) => `new${j}`;
+    const old = ["A", "B", "C", "D"];
+    const ids = ["i0", "i1", "i2", "i3"];
+    expect(carryBlockIds(old, ids, ["C", "A", "B", "D"], fresh)).toEqual(["i2", "i0", "i1", "i3"]);
+    expect(carryBlockIds(old, ids, ["A", "B2", "C", "D"], fresh)).toEqual(["i0", "i1", "i2", "i3"]);
+    expect(carryBlockIds(old, ids, ["A", "B2", "X", "C", "D"], fresh)).toEqual(["i0", "i1", "new2", "i2", "i3"]);
+    expect(carryBlockIds(old, ids, ["A0", "B", "C", "D"], fresh)).toEqual(["i0", "i1", "i2", "i3"]);
+    expect(carryBlockIds(old, ids, ["A", "D"], fresh)).toEqual(["i0", "i3"]);
+    expect(carryBlockIds(["A", "A"], ["i0", "i1"], ["A", "A", "A"], fresh)).toEqual(["i0", "i1", "new2"]);
   });
 });

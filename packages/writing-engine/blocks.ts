@@ -64,3 +64,72 @@ export function blockKey(block: string): string {
   }
   return `b${h.toString(16).padStart(8, "0")}${s.length.toString(36)}`;
 }
+
+/**
+ * `items` with [start, end) moved to sit before index `to` of the original list. `to` is outside
+ * the range (a move into itself is refused by the caller), so `to <= start` moves up and
+ * `to >= end` moves down.
+ */
+export function moveBlocks<T>(items: T[], start: number, end: number, to: number): T[] {
+  const range = items.slice(start, end);
+  if (to <= start) return [...items.slice(0, to), ...range, ...items.slice(to, start), ...items.slice(end)];
+  return [...items.slice(0, start), ...items.slice(end, to), ...range, ...items.slice(to)];
+}
+
+/**
+ * Where ↑ (dir -1) or ↓ (dir 1) takes block i, as [start, end, to] for moveBlocks, or null at the
+ * edge. A heading takes its chapter along and hops over the neighbouring chapter of the same
+ * level; otherwise a move hops over one block (so a paragraph can move into the next chapter).
+ */
+export function moveTarget(blocks: string[], i: number, dir: -1 | 1): [number, number, number] | null {
+  const [s, e] = chapterRange(blocks, i);
+  const level = headingLevel(blocks[i] ?? "");
+  if (dir < 0) {
+    if (s === 0) return null;
+    if (level) {
+      let k = s - 1;
+      while (k >= 0 && !(headingLevel(blocks[k]) && headingLevel(blocks[k]) <= level)) k--;
+      if (k >= 0 && headingLevel(blocks[k]) === level) return [s, e, k];
+    }
+    return [s, e, s - 1];
+  }
+  if (e >= blocks.length) return null;
+  if (level && headingLevel(blocks[e]) === level) return [s, e, chapterRange(blocks, e)[1]];
+  return [s, e, e + 1];
+}
+
+/**
+ * Stable IDs for the blocks of a version made from another (ROADMAP Phase 6): a block keeps the
+ * ID of the block it came from. Same text first (so a moved block keeps its ID wherever it
+ * went), then a changed block takes the free ID next to a kept neighbour (an edit in place).
+ * The rest are new: `fresh(j)`.
+ */
+export function carryBlockIds(oldBlocks: string[], oldIds: string[], newBlocks: string[], fresh: (j: number) => string): string[] {
+  const byText = new Map<string, number[]>();
+  oldBlocks.forEach((b, i) => {
+    const k = b.trim();
+    byText.set(k, [...(byText.get(k) ?? []), i]);
+  });
+  const from: (number | null)[] = newBlocks.map(() => null);
+  const used = new Set<number>();
+  newBlocks.forEach((b, j) => {
+    const q = byText.get(b.trim());
+    if (q?.length) {
+      from[j] = q.shift()!;
+      used.add(from[j]!);
+    }
+  });
+  const take = (j: number, i: number) => {
+    if (i >= 0 && i < oldBlocks.length && !used.has(i)) {
+      from[j] = i;
+      used.add(i);
+    }
+  };
+  for (let j = 0; j < newBlocks.length; j++) {
+    if (from[j] == null) take(j, j === 0 ? 0 : from[j - 1] == null ? -1 : from[j - 1]! + 1);
+  }
+  for (let j = newBlocks.length - 1; j >= 0; j--) {
+    if (from[j] == null && j + 1 < newBlocks.length && from[j + 1] != null) take(j, from[j + 1]! - 1);
+  }
+  return newBlocks.map((_, j) => (from[j] == null ? fresh(j) : oldIds[from[j]!]));
+}

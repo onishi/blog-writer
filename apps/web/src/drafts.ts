@@ -13,7 +13,7 @@
 //   input hash and references.
 
 import { type Brief, makeBrief, type PromptOptions } from "../../../packages/writing-engine/engine.ts";
-import { blockKey, joinBlocks, spliceBlocks, splitBlocks } from "../../../packages/writing-engine/blocks.ts";
+import { blockKey, carryBlockIds, joinBlocks, moveBlocks, spliceBlocks, splitBlocks } from "../../../packages/writing-engine/blocks.ts";
 import { LENGTH_ORDER, breakdown, draftMetrics, lengthBand } from "./metrics.ts";
 import * as sync from "./sync.ts";
 import { checkFacts, checkLinks, FACTS_VERSION } from "../../../packages/writing-engine/facts.ts";
@@ -216,6 +216,25 @@ function staleness(d: DraftRow, byId: Map<string, VersionRow>, v: VersionRow): S
   return staleness(d, byId, upRow) ? "upstream_stale" : null;
 }
 
+/**
+ * The blocks' IDs of every body version (ROADMAP Phase 6), worked out from the versions' history
+ * rather than stored: a generated body gets new IDs (`<version id>.<index>`), and a version made
+ * from another carries its parent's (carryBlockIds). `vs` is in creation order, parents first.
+ */
+function blockIds(vs: VersionRow[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  const blocksOf = new Map<string, string[]>();
+  for (const v of vs) {
+    if (v.kind !== "body") continue;
+    const blocks = splitBlocks((JSON.parse(v.content) as { markdown: string }).markdown);
+    blocksOf.set(v.id, blocks);
+    const fresh = (j: number) => `${v.id}.${j}`;
+    const p = v.parent_id ? out.get(v.parent_id) : undefined;
+    out.set(v.id, p ? carryBlockIds(blocksOf.get(v.parent_id!)!, p, blocks, fresh) : blocks.map((_, j) => fresh(j)));
+  }
+  return out;
+}
+
 /** The draft as the author sees it: each version with whether it is approved or stale. */
 export async function view(env: Env, id: string) {
   const d = await row(env, id);
@@ -225,7 +244,10 @@ export async function view(env: Env, id: string) {
     .bind(id)
     .all<{ version_id: string; note: string }>();
   const revision = new Map(revs.results.map((r) => [r.version_id, JSON.parse(r.note) as { from: string; start: number; end: number; instruction: string }]));
+  const moves = await env.DB.prepare("SELECT version_id FROM draft_events WHERE draft_id = ? AND action = 'move'").bind(id).all<{ version_id: string }>();
+  const moved = new Set(moves.results.map((r) => r.version_id));
   const locked = await lockedKeys(env, id);
+  const ids = blockIds(vs);
   const shown = vs.map((v) => ({
     id: v.id,
     kind: v.kind,
@@ -236,8 +258,12 @@ export async function view(env: Env, id: string) {
     based_on: v.based_on,
     parent_id: v.parent_id,
     revision: revision.get(v.id) ?? null,
+    // made by moving blocks (↑ ↓): the same text in another order
+    moved: moved.has(v.id),
     // body blocks the author locked against AI revision, by position in this version
     locked_blocks: v.kind === "body" ? lockedIn((JSON.parse(v.content) as { markdown: string }).markdown, locked) : [], // a partial revision: from which version, which blocks, the instruction
+    // body blocks' stable IDs: a block keeps its ID through edits, revisions and moves
+    block_ids: ids.get(v.id) ?? [],
     generation_id: v.generation_id,
     actor: v.actor,
     created_at: v.created_at,
@@ -591,6 +617,37 @@ export async function edit(env: Env, id: string, vid: string, content: unknown, 
         " VALUES (?, ?, ?, 'proposed', ?, ?, ?, ?, NULL, ?, ?)",
     ).bind(nid, id, v.kind, JSON.stringify(checked), d.brief_rev, v.based_on, v.id, actor, at),
     event(env, id, "edit", nid, actor),
+    env.DB.prepare("UPDATE drafts SET updated_at = ? WHERE id = ?").bind(at, id),
+  ]);
+  return { version_id: nid, draft: await view(env, id) };
+}
+
+/**
+ * Move blocks [start, end) of body version `vid` to sit before block `to` (ROADMAP Phase 6): a
+ * new version made from `vid`, like an edit, with the same text in another order. The blocks
+ * keep their IDs, and locks (by text) stay.
+ */
+export async function move(env: Env, id: string, vid: string, input: { start?: unknown; end?: unknown; to?: unknown }, actor: string | null) {
+  const d = await row(env, id);
+  const v = await version(env, id, vid);
+  if (v.kind !== "body") throw new RegistryError("only body blocks are moved", 400);
+  const blocks = splitBlocks((JSON.parse(v.content) as { markdown: string }).markdown);
+  const [start, end, to] = [input.start, input.end, input.to].map(Number);
+  if (![start, end, to].every(Number.isInteger) || start < 0 || end <= start || end > blocks.length) {
+    throw new RegistryError(`start and end must pick blocks: 0 <= start < end <= ${blocks.length}`, 400);
+  }
+  if (to < 0 || to > blocks.length || (to >= start && to <= end)) {
+    throw new RegistryError(`to must be a place outside the blocks moved: 0..${start - 1} or ${end + 1}..${blocks.length}`, 400);
+  }
+  const content = checkBody({ markdown: joinBlocks(moveBlocks(blocks, start, end, to)) });
+  const nid = ulid("dv");
+  const at = now();
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO draft_versions (id, draft_id, kind, status, content, brief_rev, based_on, parent_id, generation_id, actor, created_at)" +
+        " VALUES (?, ?, 'body', 'proposed', ?, ?, ?, ?, NULL, ?, ?)",
+    ).bind(nid, id, JSON.stringify(content), d.brief_rev, v.based_on, v.id, actor, at),
+    event(env, id, "move", nid, actor, JSON.stringify({ from: v.id, start, end, to })),
     env.DB.prepare("UPDATE drafts SET updated_at = ? WHERE id = ?").bind(at, id),
   ]);
   return { version_id: nid, draft: await view(env, id) };

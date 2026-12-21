@@ -375,6 +375,7 @@ API を直接呼ぶ場合は次のとおりです。
 | 本文を書く（承認した企画と構成から） | `POST /api/drafts/ID/body/generate` |
 | 承認・却下・編集（編集は新しい版になる） | `POST /api/drafts/ID/versions/VID/approve`・`reject`・`edit` |
 | 残りの段階をまとめて作る（企画 1 案 → 構成 → 本文を出してそのまま承認し、校正の手前で止まる） | `POST /api/drafts/ID/run` |
+| 本文の段落を並べ替える（ブロック `[start, end)` を、ブロック `to` の前へ。新しい版になり、段落の ID は変わらない） | `POST /api/drafts/ID/versions/VID/move`（`start`、`end`、`to`） |
 | 依頼を変える（それまでの版は「古い」になる） | `PUT /api/drafts/ID/brief` |
 | 状態・各版・生成の記録を見る／削除する | `GET`／`DELETE /api/drafts/ID` |
 

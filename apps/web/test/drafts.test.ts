@@ -297,6 +297,42 @@ describe("partial revision", () => {
     expect((await post(`/drafts/${id}/versions/${vid}/lock`, { block: 99, locked: true })).status).toBe(400);
   });
 
+  it("gives blocks IDs that survive edits, revisions and moves", async () => {
+    const { id, vid } = await withBody();
+    const ids = (d: any, v: string) => d.versions.find((x: any) => x.id === v).block_ids as string[];
+    const d0 = (await json(`/drafts/${id}`)).body;
+    const base = ids(d0, vid);
+    expect(base).toHaveLength(7);
+    expect(new Set(base).size).toBe(7);
+
+    // a revision of block 4 keeps every ID, the rewritten block's included
+    const r = await post(`/drafts/${id}/versions/${vid}/revise`, { start: 4, end: 5, instruction: "短く" });
+    expect(ids(r.body.draft, r.body.version_id)).toEqual(base);
+
+    // move the chapter その2 (blocks 3-4) above その1 (blocks 1-2)
+    await post(`/drafts/${id}/versions/${vid}/lock`, { block: 4, locked: true });
+    const m = await post(`/drafts/${id}/versions/${vid}/move`, { start: 3, end: 5, to: 1 });
+    expect(m.status).toBe(201);
+    const mv = m.body.draft.versions.find((x: any) => x.id === m.body.version_id);
+    expect(mv).toMatchObject({ kind: "body", status: "proposed", parent_id: vid, locked_blocks: [2], moved: true });
+    expect(mv.content.markdown).toBe("書き出しの段落。\n\n## その2\n\n桜の段落。\n長めに続く。\n\n## その1\n\n公園の段落。\n\n## まとめ\n\n締めの段落。");
+    expect(ids(m.body.draft, mv.id)).toEqual([base[0], base[3], base[4], base[1], base[2], base[5], base[6]]);
+    const ev = (await json(`/drafts/${id}/feedback`)).body.events.find((e: any) => e.action === "move");
+    expect(ev.note).toEqual({ from: vid, start: 3, end: 5, to: 1 });
+
+    // a hand edit of one block keeps its ID; a new block gets a new one
+    const md = mv.content.markdown.replace("公園の段落。", "公園の段落を直した。\n\n足した段落。");
+    const e = await post(`/drafts/${id}/versions/${mv.id}/edit`, { content: { markdown: md } });
+    const after = ids(e.body.draft, e.body.version_id);
+    expect(after.slice(0, 5)).toEqual([base[0], base[3], base[4], base[1], base[2]]);
+    expect(after[5]).toBe(`${e.body.version_id}.5`);
+    expect(after.slice(6)).toEqual([base[5], base[6]]);
+
+    for (const bad of [{ start: 3, end: 5, to: 4 }, { start: 3, end: 5, to: 5 }, { start: 0, end: 9, to: 0 }, { start: 1, end: 2 }]) {
+      expect((await post(`/drafts/${id}/versions/${vid}/move`, bad)).status).toBe(400);
+    }
+  });
+
   it("checks a revision against the other blocks and only suggests", async () => {
     const { id, vid } = await withBody();
     const r = await post(`/drafts/${id}/versions/${vid}/revise`, { start: 4, end: 5, instruction: "二段に分ける\n\n後半" });

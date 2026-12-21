@@ -215,7 +215,7 @@ pre.article { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .article.preview .md-code { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; overflow: auto; margin: 0; font-size: 0.86em; }
 .article.preview code { background: var(--surface-2); border: 1px solid var(--line); padding: 0 4px; border-radius: 4px; font-size: 0.9em; }
 
-.blocks .block { position: relative; padding: 4px 36px 4px 32px; margin: 0 -10px 0.6em; border-radius: 8px; cursor: pointer; white-space: pre-wrap; border-left: 3px solid transparent; transition: background 0.12s; }
+.blocks .block { position: relative; padding: 4px 60px 4px 32px; margin: 0 -10px 0.6em; border-radius: 8px; cursor: pointer; white-space: pre-wrap; border-left: 3px solid transparent; transition: background 0.12s; }
 .blocks .block:hover { background: var(--surface-2); }
 .blocks .block.selected { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
 .blocks .block.changed { border-left-color: var(--ok); }
@@ -225,9 +225,13 @@ pre.article { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .blocks .block .pen { top: 28px; font-size: 13px; opacity: 0; }
 .blocks .block:hover .lock, .blocks .block.locked .lock { opacity: 1; }
 .blocks .block:hover .pen { opacity: 0.7; }
-.blocks .block .chapter { position: absolute; right: 4px; top: 5px; font-size: 11px; padding: 1px 8px; opacity: 0; }
+.blocks .block .chapter { position: absolute; right: 56px; top: 5px; font-size: 11px; padding: 1px 8px; opacity: 0; }
 .blocks .block:hover .chapter { opacity: 1; }
 .blocks .block .chapter:disabled { opacity: 0.3; }
+.blocks .block .move { position: absolute; right: 4px; top: 5px; display: flex; gap: 2px; opacity: 0; }
+.blocks .block:hover .move { opacity: 1; }
+.blocks .block .move button { font-size: 11px; padding: 1px 6px; line-height: 1.4; }
+.blocks .block .move button:disabled { opacity: 0.3; }
 .block-edit textarea { width: 100%; font: inherit; line-height: 1.7; }
 
 .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 10px; }

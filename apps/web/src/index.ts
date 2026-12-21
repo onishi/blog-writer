@@ -234,6 +234,10 @@ api.post("/drafts/:id/versions/:vid/edit", async (c) => {
   const b = await body<{ content: unknown }>(c);
   return c.json(await drafts.edit(c.env, c.req.param("id"), c.req.param("vid"), b.content, actor(c)), 201);
 });
+api.post("/drafts/:id/versions/:vid/move", async (c) => {
+  const b = await body<{ start?: number; end?: number; to?: number }>(c);
+  return c.json(await drafts.move(c.env, c.req.param("id"), c.req.param("vid"), b ?? {}, actor(c)), 201);
+});
 api.post("/drafts/:id/versions/:vid/approve", async (c) => c.json(await drafts.approve(c.env, c.req.param("id"), c.req.param("vid"), actor(c))));
 api.post("/drafts/:id/versions/:vid/undo", async (c) => c.json(await drafts.undo(c.env, c.req.param("id"), c.req.param("vid"), actor(c))));
 api.post("/drafts/:id/versions/:vid/reject", async (c) => {

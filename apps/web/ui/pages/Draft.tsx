@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { blockAt, chapterRange, headingLevel, joinBlocks, spliceBlocks, splitBlocks } from "../../../../packages/writing-engine/blocks.ts";
+import { blockAt, chapterRange, headingLevel, joinBlocks, moveTarget, spliceBlocks, splitBlocks } from "../../../../packages/writing-engine/blocks.ts";
 import { type BlockOp, diffBlocks } from "../../../../packages/writing-engine/diff.ts";
 import { toHatena } from "../../../../packages/writing-engine/hatena.ts";
 import { MarkdownBlock } from "../Markdown.tsx";
@@ -30,7 +30,9 @@ interface Version {
   content: any;
   parent_id: string | null;
   revision: Revision | null;
+  moved: boolean;
   locked_blocks: number[];
+  block_ids: string[];
   generation_id: string | null;
   created_at: string;
 }
@@ -314,7 +316,7 @@ export function DraftPage({ id, section }: { id: string; section?: string }) {
                 段落を<b>クリックして選び</b>、画面の下に出る欄に指示を書いて「この部分を直す」。続けてクリックすると範囲が広がります。見出しの「章」でその章をまとめて選べます
               </li>
               <li>
-                <b>✎</b> で段落を自分で書き換え、<b>🔒</b> で AI に変えさせたくない段落を固定します
+                <b>✎</b> で段落を自分で書き換え、<b>🔒</b> で AI に変えさせたくない段落を固定します。<b>↑ ↓</b> で段落を並べ替えます（見出しは章ごと動きます）
               </li>
               <li>
                 内容はそのままで書き方だけ変えたいとき（「箇条書きでメモっぽく」など）は<b>「全体の書き方を変える」</b>
@@ -326,7 +328,7 @@ export function DraftPage({ id, section }: { id: string; section?: string }) {
           </>
         }
         render={(c: { markdown: string }, vid: string) => (
-          <BodyView draftId={id} vid={vid} markdown={c.markdown} locked={d.versions.find((v) => v.id === vid)?.locked_blocks ?? []} revision={d.versions.find((v) => v.id === vid)?.revision ?? null} parent={d.versions.find((v) => v.id === d.versions.find((x) => x.id === vid)?.parent_id)?.content.markdown ?? null} parentId={d.versions.find((x) => x.id === vid)?.parent_id ?? null} approved={d.approved.body === vid} onView={apply} />
+          <BodyView draftId={id} vid={vid} markdown={c.markdown} locked={d.versions.find((v) => v.id === vid)?.locked_blocks ?? []} blockIds={d.versions.find((v) => v.id === vid)?.block_ids ?? []} revision={d.versions.find((v) => v.id === vid)?.revision ?? null} moved={d.versions.find((v) => v.id === vid)?.moved ?? false} parent={d.versions.find((v) => v.id === d.versions.find((x) => x.id === vid)?.parent_id)?.content.markdown ?? null} parentId={d.versions.find((x) => x.id === vid)?.parent_id ?? null} approved={d.approved.body === vid} onView={apply} />
         )}
         Editor={BodyEditor}
       />
@@ -559,7 +561,7 @@ function Stage(props: {
                   <td className="vno">v{all.length - all.indexOf(v)}</td>
                   <td className="muted nowrap">{new Date(v.created_at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
                   <td className="vwhat">
-                    {v.revision ? <>部分修正「{v.revision.instruction}」</> : v.generation_id ? "AI が書いた本文" : "直接編集"}
+                    {v.revision ? <>部分修正「{v.revision.instruction}」</> : v.generation_id ? "AI が書いた本文" : v.moved ? "並べ替え" : "直接編集"}
                   </td>
                   <td className="muted nowrap">{[...(v.content.markdown ?? "")].length.toLocaleString()} 字</td>
                   <td className="nowrap">
@@ -944,7 +946,9 @@ function BodyView(props: {
   vid: string;
   markdown: string;
   revision: Revision | null;
+  moved: boolean;
   locked: number[];
+  blockIds: string[];
   parent: string | null;
   parentId: string | null;
   approved: boolean;
@@ -980,6 +984,17 @@ function BodyView(props: {
       props.onView(r.draft);
       setEditing(null);
     });
+  // ↑ ↓: a new version with the block (a heading: its chapter) moved; the blocks keep their IDs
+  const moveAct = useAction();
+  const move = (i: number, dir: -1 | 1) => {
+    const t = moveTarget(blocks, i, dir);
+    if (!t) return;
+    moveAct.run(async () => {
+      const r = await api(`/drafts/${props.draftId}/versions/${props.vid}/move`, { body: { start: t[0], end: t[1], to: t[2] } });
+      setSel(null);
+      props.onView(r.draft);
+    });
+  };
   const act = useAction();
   const wholeAct = useAction();
   const [wholeOpen, setWholeOpen] = useState(false);
@@ -1011,7 +1026,7 @@ function BodyView(props: {
                 <span>「{rev.instruction}」で直した版</span>
               </>
             ) : (
-              <span className="muted">前の版を直接編集した版</span>
+              <span className="muted">{props.moved ? "前の版の段落を並べ替えた版" : "前の版を直接編集した版"}</span>
             )}
           </div>
           <div className="row">
@@ -1145,7 +1160,7 @@ function BodyView(props: {
       <div className={`article blocks ${raw ? "" : "preview"}`}>
         {blocks.map((b, i) => (
           <div
-            key={i}
+            key={props.blockIds[i] ?? i}
             className={`block ${sel && i >= sel[0] && i < sel[1] ? "selected" : ""} ${rev && i >= rev.start && i < newEnd ? "changed" : ""} ${isLocked(i) ? "locked" : ""}`}
             onClick={() => pick(i)}
             title={isLocked(i) ? "ロック中：AI の修正では変わりません" : "クリックで選ぶ（続けて押すと範囲を広げる）"}
@@ -1174,6 +1189,16 @@ function BodyView(props: {
             >
               ✎
             </button>
+            {!editing && (
+              <span className="move" onClick={(e) => e.stopPropagation()}>
+                <button type="button" disabled={moveAct.busy || !moveTarget(blocks, i, -1)} onClick={() => move(i, -1)} title={level(b) ? "この章をひとつ上へ（新しい版）" : "この段落をひとつ上へ（新しい版）"}>
+                  ↑
+                </button>
+                <button type="button" disabled={moveAct.busy || !moveTarget(blocks, i, 1)} onClick={() => move(i, 1)} title={level(b) ? "この章をひとつ下へ（新しい版）" : "この段落をひとつ下へ（新しい版）"}>
+                  ↓
+                </button>
+              </span>
+            )}
             {level(b) > 0 && !editing && (
               <button
                 type="button"
@@ -1248,6 +1273,7 @@ function BodyView(props: {
         </div>
       )}
       <Err error={lockAct.error} />
+      <Err error={moveAct.error} />
       <Facts
         draftId={props.draftId}
         vid={props.vid}

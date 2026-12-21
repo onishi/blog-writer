@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { DIFFICULTY_LABELS, STAGE_LABELS } from "../api.ts";
-import { Err, useApi } from "../hooks.tsx";
+import { api, DIFFICULTY_LABELS, go, STAGE_LABELS } from "../api.ts";
+import { Err, useAction, useApi } from "../hooks.tsx";
 import { EvaluationView } from "./Evaluation.tsx";
 import { PreferenceReview } from "./Preferences.tsx";
 
@@ -422,6 +422,65 @@ function Scheduled({ sync }: { sync: MetricsView["sync"] }) {
 
 const NEXT: Record<string, string> = { plan: "企画を決める", outline: "構成を決める", body: "本文を書く・直す", proofread: "仕上げて完成へ", done: "見る" };
 
+/**
+ * The shortest way in: a theme in one line, and the draft goes on to its body by itself (the batch
+ * mode, ADR 0020). The author starts from proofreading; the plan and outline can be redone later.
+ */
+function QuickStart() {
+  const [theme, setTheme] = useState("");
+  const [memo, setMemo] = useState("");
+  const [more, setMore] = useState(false);
+  const act = useAction();
+  const start = (batch: boolean) =>
+    act.run(async () => {
+      const d = await api<{ id: string }>("/drafts", { body: { theme: theme.trim(), ...(memo.trim() ? { memo: memo.trim() } : {}) } });
+      if (!batch) return go(`/drafts/${d.id}`);
+      await api(`/drafts/${d.id}/run`, { body: {} }).catch(() => null); // the draft page shows where it stopped
+      go(`/drafts/${d.id}/body`);
+    });
+  return (
+    <form
+      className="card quick"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (theme.trim()) start(true);
+      }}
+    >
+      <label htmlFor="quick-theme">
+        <strong>何について書きますか？</strong> <span className="muted">テーマを 1 行書くと、企画・構成・本文までまとめて作ります。あとは直すだけです。</span>
+      </label>
+      <div className="row">
+        <input id="quick-theme" value={theme} onChange={(e) => setTheme(e.target.value)} placeholder="例：週末に近所の川沿いを歩いた" disabled={act.busy} />
+        <button className="primary" disabled={act.busy || !theme.trim()}>
+          {act.busy ? "本文を作っています…" : "本文まで作る"}
+        </button>
+      </div>
+      {more ? (
+        <textarea rows={3} value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="書きたいこと・あったことのメモ（箇条書きでも、書きかけの文でも）" disabled={act.busy} />
+      ) : (
+        <button type="button" className="link" onClick={() => setMore(true)}>
+          ＋ メモを添える
+        </button>
+      )}
+      <div className="row muted">
+        {act.busy ? (
+          <span>企画 → 構成 → 本文の順に作っています。1 分ほどかかります。</span>
+        ) : (
+          <>
+            <span>1 段階ずつ確かめたいときは</span>
+            <button type="button" className="link" disabled={!theme.trim()} onClick={() => start(false)}>
+              企画から始める
+            </button>
+            <span>／ 目的・読者・参考記事も決めるなら</span>
+            <a href="#/new">詳しく書いて始める</a>
+          </>
+        )}
+      </div>
+      <Err error={act.error} />
+    </form>
+  );
+}
+
 export function Dashboard() {
   const drafts = useApi<{ drafts: DraftItem[] }>("/drafts");
   const list = drafts.data?.drafts ?? [];
@@ -447,6 +506,7 @@ export function Dashboard() {
           ＋ 新しい下書き
         </a>
       </div>
+      <QuickStart />
       <Err error={drafts.error} />
       <h2>執筆中</h2>
       {drafts.data && !writing.length ? (

@@ -8,7 +8,7 @@
 
 - 取り込みは、はてなブログのエクスポート（ADR 0005）だけだった。ROADMAP Phase 9 の「他ブログ対応（取り込みのアダプタ化）」が残っていた。
 - Zenn・Qiita（CLI）・Hugo・Jekyll・Obsidian など、多くの書き手は記事を front matter 付きの Markdown ファイルで持っている。形式が単純で、一つの読み取りで広く使える。
-- WordPress・note のエクスポート（WXR）は、必要になったら次に作る。
+- WordPress・note のエクスポート（WXR）は、必要になったら次に作る（2026-12-21 に作った。下の「WXR」）。
 
 ## 決定
 
@@ -33,6 +33,19 @@
 - HTML と同じ種類で区別する：画像だけの行・Zenn の `@[tweet](…)`・Hugo のショートコード・`<iframe>` などの HTML ブロックは埋め込み、表は表、`[^1]: …` は脚注（はてなと同じく本人の文章）。HTML コメントは捨てる。
 - Zenn・Qiita の `:::message` などは囲みの行だけ捨て、中の文は本人の文章として残す。
 - 生成した下書きの評価も同じ分割器を使う。正規化器の版を `norm-3` に上げた。はてなの記事（HTML）の結果は変わらないが、次の取り込みで再正規化される。
+
+### WXR（WordPress・note のエクスポート、2026-12-21）
+
+- `bw/wxr_source.py`、`import_wxr`。取り込み元の `type` は `wxr`、本文は `html` として既存の HTML の分割器を通す。
+- 標準ライブラリの XML 読み取り器（`xml.etree`）を使う。DOCTYPE・ENTITY を含むファイルは読まずに拒否する（エクスポートには無く、エンティティ展開の攻撃の入り口になるため）。壊れた XML はファイル全体の失敗にする。
+- 名前空間は `wordpress.org/export/` を含むかで見る（WXR 1.0〜1.2 を同じに読む）。
+- 記事にするのは `wp:post_type` が `post`（または書かれていない。note の書き出しには無いことがある）の項目だけ。固定ページ・添付・メニューは読まない。`trash`・`auto-draft`・`inherit` も読まない。
+- 公開状態：`publish` は公開、`draft`・`pending`・`private`・`future` は下書き（学習に使わない）。
+- ID：`wp:` ＋ `wp:post_id`、なければ `guid`、なければリンク。日時：`wp:post_date`（書かれたままの現地時刻）、`0000-00-00` なら日時なし（そのときの `pubDate` は −0001 年のダミー値）、`wp:post_date` が無ければ `pubDate`。
+- タグ：`category`（カテゴリー）と `post_tag`（タグ）。「未分類」「Uncategorized」は外す。
+- 本文：`content:encoded`。クラシックエディタは `<p>` を付けず空行で段落を分けるが、HTML の分割器はもともと空行で段落を分ける。ブロックエディタの `<!-- wp:… -->` は HTML のコメントとして捨てられる。画像・埋め込みは `figure` として埋め込みになる。
+- `bw import` の `--format auto` は、ファイルの先頭に `wordpress.org/export/` があれば WXR、なければはてなとして読む。
+- 実際の WordPress・note のエクスポートではまだ試していない（サンプルは架空）。
 
 ## 理由
 

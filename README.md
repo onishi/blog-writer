@@ -7,7 +7,7 @@
 
 ## できること（Phase 4 まで）
 
-- はてなブログのエクスポートファイルと、Markdown ファイルのフォルダ（Zenn・Qiita・Hugo・Jekyll など）の取り込み（何度実行しても重複しません）
+- はてなブログのエクスポートファイル、WordPress・note のエクスポートファイル（WXR）、Markdown ファイルのフォルダ（Zenn・Qiita・Hugo・Jekyll など）の取り込み（何度実行しても重複しません）
 - 本文の正規化：引用・コード・埋め込み・定型フッターを本人の文章から分けます
 - 学習用・検証用・テスト用への記事の分割（似た記事は同じ側に入ります）
 - 文体の分析：記事ごとの特徴、文体のクラスタ、時期とモードに分けた文体プロファイル
@@ -65,6 +65,14 @@ bw status
    ```
 
    1 ファイル 1 記事です。タイトル・日時・タグ・下書きかどうかは front matter（YAML か TOML）から読みます。`draft: true`・`published: false`・`private: true` の記事は下書きとして、学習に使いません。読み方の詳細は [docs/adr/0021-markdown-import.md](docs/adr/0021-markdown-import.md) にあります。
+
+   WordPress（「ツール」→「エクスポート」）や note の書き出したファイル（WXR、XML）も、そのまま渡せます。中身を見て形式を判断します。
+
+   ```sh
+   bw import ~/Downloads/wordpress.2026-12-21.xml --blog-url https://blog.example.com
+   ```
+
+   投稿だけを取り込み、固定ページ・添付ファイル・ゴミ箱の記事は読みません。下書き・レビュー待ち・非公開・予約投稿は下書きとして、学習に使いません。
 
 3. Gemini の API キーを設定します。キーは [Google AI Studio](https://aistudio.google.com/apikey) で作れます。
 
@@ -391,7 +399,7 @@ API を直接呼ぶ場合は次のとおりです。
 
 | コマンド | 内容 |
 |---|---|
-| `bw import FILE` | はてなブログのエクスポートか、Markdown ファイルのフォルダを取り込む（フォルダなら Markdown。`--format` で指定もできる。`--url-pattern` で記事の URL） |
+| `bw import FILE` | はてなブログのエクスポート、WordPress・note のエクスポート（WXR）、Markdown ファイルのフォルダを取り込む（フォルダなら Markdown、WXR はファイルの中身で判断。`--format` で指定もできる。Markdown は `--url-pattern` で記事の URL） |
 | `bw split` | 学習・検証・テストに分ける（一度決まった記事の分割は変わらない） |
 | `bw make-eval-tasks` | 検証用の記事から執筆依頼を作る（本人の文章が 300 字未満の記事は使わない。`--min-chars` で変更。`--source train-loo` で学習用の記事から） |
 | `bw baseline` | 通常の LLM で記事を生成する |

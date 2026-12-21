@@ -33,6 +33,7 @@ from . import (
     search,
     split,
     style,
+    wxr_source,
 )
 
 
@@ -70,12 +71,17 @@ def _print(obj) -> None:
 def cmd_import(args, conn) -> int:
     fmt = args.format
     if fmt == "auto":
-        fmt = "markdown" if Path(args.file).is_dir() else "hatena"
-    if fmt == "hatena" and args.url_pattern:
-        raise SystemExit("--url-pattern is for a Markdown folder; Hatena entries use --blog-url")
+        if Path(args.file).is_dir():
+            fmt = "markdown"
+        else:
+            fmt = "wxr" if wxr_source.looks_like_wxr(args.file) else "hatena"
+    if fmt != "markdown" and args.url_pattern:
+        raise SystemExit("--url-pattern is for a Markdown folder; exports carry their own URLs")
     common = dict(blog_url=args.blog_url, name=args.name, footer_patterns=args.footer_pattern)
     if fmt == "markdown":
         result = importer.import_markdown(conn, args.file, url_pattern=args.url_pattern, **common)
+    elif fmt == "wxr":
+        result = importer.import_wxr(conn, args.file, **common)
     else:
         result = importer.import_hatena(conn, args.file, **common)
     _print(result.as_dict())
@@ -982,14 +988,16 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--max-calls", type=int, help="stop after this many LLM calls")
 
     sp = sub.add_parser(
-        "import", help="import a Hatena Blog export (MT format) or a folder of Markdown files"
+        "import",
+        help="import a Hatena Blog export (MT format), a WordPress/note export (WXR)"
+        " or a folder of Markdown files",
     )
     sp.add_argument("file", help="the export file, or a folder of .md files")
     sp.add_argument(
         "--format",
-        choices=("auto", "hatena", "markdown"),
+        choices=("auto", "hatena", "markdown", "wxr"),
         default="auto",
-        help="auto: a folder is Markdown, a file is a Hatena export",
+        help="auto: a folder is Markdown; a file is WXR if it says so, else a Hatena export",
     )
     sp.add_argument("--blog-url", help="e.g. https://example.hatenablog.com")
     sp.add_argument(

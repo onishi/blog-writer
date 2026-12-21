@@ -4,6 +4,7 @@ shared (ADR 0005, 0021):
 - Hatena Blog export (`import_hatena`): external_id is the entry BASENAME, falling back
   to a hash of title + date when the export has none.
 - Markdown folder (`import_markdown`): external_id is the front matter slug, else the path.
+- WordPress / note export, WXR (`import_wxr`): external_id is `wp:` + the post id.
 - Article identity: (source, external_id).
 - Same raw hash  -> skipped (no write at all).
 - Changed raw    -> the previous raw body goes to source_article_versions (append-only),
@@ -20,7 +21,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import hatena, markdown_source
+from . import hatena, markdown_source, wxr_source
 from .ids import now, sha256, stable_id, ulid
 from .normalize import (
     NORMALIZER_VERSION,
@@ -140,6 +141,30 @@ def import_markdown(
         conn, "markdown", name or blog_url or root.resolve().name, blog_url, settings
     )
     return import_entries(conn, source_id, entries(), {"path": str(path)})
+
+
+def import_wxr(
+    conn: sqlite3.Connection,
+    path: str | Path,
+    blog_url: str | None = None,
+    name: str | None = None,
+    footer_patterns: list[str] | None = None,
+) -> ImportResult:
+    """A WordPress eXtended RSS export (WordPress, note); see wxr_source."""
+    items = wxr_source.read(path)
+
+    def entries():
+        for key, fields, cats in items:
+            if wxr_source.wanted(fields):
+                yield key, lambda f=fields, c=cats: _from_wxr(wxr_source.to_entry(f, c))
+
+    settings = {"footer_patterns": footer_patterns or []}
+    source_id = ensure_source(conn, "wxr", name or blog_url or Path(path).stem, blog_url, settings)
+    return import_entries(conn, source_id, entries(), {"path": str(path)})
+
+
+def _from_wxr(e: wxr_source.WxrEntry) -> Entry:
+    return Entry(e.external_id, e.title, e.url, e.date, e.status, e.tags, e.body, "html")
 
 
 def _from_markdown(e: markdown_source.MarkdownEntry) -> Entry:

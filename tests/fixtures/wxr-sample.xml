@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- A fictional WordPress export (WXR 1.2) for tests. Nothing here is real. -->
+<rss version="2.0"
+	xmlns:excerpt="http://wordpress.org/export/1.2/excerpt/"
+	xmlns:content="http://purl.org/rss/1.0/modules/content/"
+	xmlns:wfw="http://wellformedweb.org/CommentAPI/"
+	xmlns:dc="http://purl.org/dc/elements/1.1/"
+	xmlns:wp="http://wordpress.org/export/1.2/"
+>
+<channel>
+	<title>ためしのブログ</title>
+	<link>https://blog.example.com</link>
+	<description>架空のブログ</description>
+	<language>ja</language>
+	<wp:wxr_version>1.2</wp:wxr_version>
+	<wp:base_site_url>https://blog.example.com</wp:base_site_url>
+	<wp:base_blog_url>https://blog.example.com</wp:base_blog_url>
+	<wp:author><wp:author_id>1</wp:author_id><wp:author_login><![CDATA[writer]]></wp:author_login></wp:author>
+	<wp:category><wp:term_id>1</wp:term_id><wp:category_nicename><![CDATA[uncategorized]]></wp:category_nicename><wp:cat_name><![CDATA[未分類]]></wp:cat_name></wp:category>
+
+	<item>
+		<title><![CDATA[雨の日の図書館]]></title>
+		<link>https://blog.example.com/2024/06/rainy-library/</link>
+		<pubDate>Sat, 15 Jun 2024 01:00:00 +0000</pubDate>
+		<dc:creator><![CDATA[writer]]></dc:creator>
+		<guid isPermaLink="false">https://blog.example.com/?p=101</guid>
+		<description></description>
+		<content:encoded><![CDATA[<!-- wp:paragraph -->
+<p>雨の日は図書館に行くことにしている。静かで、紙の匂いがして、少しだけ背筋が伸びる。</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:heading -->
+<h2 class="wp-block-heading">借りた本</h2>
+<!-- /wp:heading -->
+
+<!-- wp:paragraph -->
+<p>今日は旅行記を二冊借りた。行ったことのない町の話を読むと、雨音まで違って聞こえる。</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:image {"id":201} -->
+<figure class="wp-block-image"><img src="https://blog.example.com/wp-content/uploads/2024/06/shelf.jpg" alt="本棚"/><figcaption>窓ぎわの本棚</figcaption></figure>
+<!-- /wp:image -->
+
+<!-- wp:embed {"url":"https://www.youtube.com/watch?v=example"} -->
+<figure class="wp-block-embed is-type-video"><div class="wp-block-embed__wrapper">
+https://www.youtube.com/watch?v=example
+</div></figure>
+<!-- /wp:embed -->
+
+<!-- wp:quote -->
+<blockquote class="wp-block-quote"><p>本は持ち運べる夢である。</p><cite>どこかで読んだ言葉</cite></blockquote>
+<!-- /wp:quote -->
+
+<!-- wp:paragraph -->
+<p>帰りには雨が上がっていた。</p>
+<!-- /wp:paragraph -->]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>101</wp:post_id>
+		<wp:post_date><![CDATA[2024-06-15 10:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2024-06-15 01:00:00]]></wp:post_date_gmt>
+		<wp:post_name><![CDATA[rainy-library]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_type><![CDATA[post]]></wp:post_type>
+		<category domain="category" nicename="diary"><![CDATA[日記]]></category>
+		<category domain="post_tag" nicename="books"><![CDATA[本]]></category>
+		<category domain="post_tag" nicename="rain"><![CDATA[雨]]></category>
+	</item>
+
+	<item>
+		<title><![CDATA[自転車を買い替えた]]></title>
+		<link>https://blog.example.com/2019/09/new-bike/</link>
+		<pubDate>Sun, 01 Sep 2019 11:30:00 +0000</pubDate>
+		<guid isPermaLink="false">https://blog.example.com/?p=42</guid>
+		<content:encoded><![CDATA[十年乗った自転車を、とうとう買い替えた。
+前の自転車は坂道でよくチェーンが外れた。
+
+新しいのは軽くて、こぎ出しが驚くほど楽だ。駅までの道が少し短くなった気がする。
+
+<strong>しばらくは遠回りして帰ろうと思う。</strong>]]></content:encoded>
+		<wp:post_id>42</wp:post_id>
+		<wp:post_date><![CDATA[2019-09-01 20:30:00]]></wp:post_date>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_type><![CDATA[post]]></wp:post_type>
+		<category domain="category" nicename="uncategorized"><![CDATA[未分類]]></category>
+	</item>
+
+	<item>
+		<title><![CDATA[書きかけ：冬の支度]]></title>
+		<link>https://blog.example.com/?p=150</link>
+		<pubDate>Mon, 30 Nov -0001 00:00:00 +0000</pubDate>
+		<guid isPermaLink="false">https://blog.example.com/?p=150</guid>
+		<content:encoded><![CDATA[<p>そろそろ毛布を出さないといけない。</p>]]></content:encoded>
+		<wp:post_id>150</wp:post_id>
+		<wp:post_date><![CDATA[0000-00-00 00:00:00]]></wp:post_date>
+		<wp:status><![CDATA[draft]]></wp:status>
+		<wp:post_type><![CDATA[post]]></wp:post_type>
+	</item>
+
+	<item>
+		<title><![CDATA[内輪向けのメモ]]></title>
+		<link>https://blog.example.com/2024/01/private-memo/</link>
+		<guid isPermaLink="false">https://blog.example.com/?p=120</guid>
+		<content:encoded><![CDATA[<p>家族の予定をまとめておく。</p>]]></content:encoded>
+		<wp:post_id>120</wp:post_id>
+		<wp:post_date><![CDATA[2024-01-05 09:00:00]]></wp:post_date>
+		<wp:status><![CDATA[private]]></wp:status>
+		<wp:post_type><![CDATA[post]]></wp:post_type>
+	</item>
+
+	<item>
+		<title><![CDATA[このブログについて]]></title>
+		<link>https://blog.example.com/about/</link>
+		<content:encoded><![CDATA[<p>日々のことを書いています。</p>]]></content:encoded>
+		<wp:post_id>2</wp:post_id>
+		<wp:post_date><![CDATA[2018-01-01 00:00:00]]></wp:post_date>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_type><![CDATA[page]]></wp:post_type>
+	</item>
+
+	<item>
+		<title><![CDATA[shelf]]></title>
+		<link>https://blog.example.com/2024/06/rainy-library/shelf/</link>
+		<wp:post_id>201</wp:post_id>
+		<wp:post_date><![CDATA[2024-06-15 09:50:00]]></wp:post_date>
+		<wp:status><![CDATA[inherit]]></wp:status>
+		<wp:post_type><![CDATA[attachment]]></wp:post_type>
+		<wp:attachment_url><![CDATA[https://blog.example.com/wp-content/uploads/2024/06/shelf.jpg]]></wp:attachment_url>
+	</item>
+
+	<item>
+		<title><![CDATA[消した記事]]></title>
+		<link>https://blog.example.com/?p=99</link>
+		<content:encoded><![CDATA[<p>消したはずの文章。</p>]]></content:encoded>
+		<wp:post_id>99</wp:post_id>
+		<wp:post_date><![CDATA[2023-03-03 03:03:03]]></wp:post_date>
+		<wp:status><![CDATA[trash]]></wp:status>
+		<wp:post_type><![CDATA[post]]></wp:post_type>
+	</item>
+
+	<item>
+		<title><![CDATA[noteから来た記事]]></title>
+		<link>https://note.example.com/n/n0123abcd</link>
+		<pubDate>Tue, 02 Apr 2024 12:00:00 +0900</pubDate>
+		<content:encoded><![CDATA[<p name="aaa" id="aaa">note の書き出しには post_type も post_id もないことがある。</p><p name="bbb" id="bbb">それでも記事として読めるようにしておく。</p>]]></content:encoded>
+	</item>
+</channel>
+</rss>

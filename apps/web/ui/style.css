@@ -359,3 +359,11 @@ tr.reference td { color: var(--muted); }
 tr.current td { background: var(--accent-soft); }
 .mcp-url { padding: 6px 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); user-select: all; }
 button.danger { color: var(--bad); border-color: var(--bad); }
+
+/* the article list's quick start: a theme in one line, then the body */
+.card.quick { display: flex; flex-direction: column; gap: 10px; margin-bottom: 24px; }
+.card.quick .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.card.quick input { flex: 1; min-width: 240px; }
+.card.quick textarea { width: 100%; }
+.card.quick > button.link { align-self: flex-start; padding: 0; }
+.card.quick .row.muted { font-size: 0.9em; gap: 4px; }

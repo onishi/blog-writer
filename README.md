@@ -385,6 +385,31 @@ API を直接呼ぶ場合は次のとおりです。
 - `options` は `use_profile`（文体プロファイルを使うか）、`mode`（書き方のモード）、`pinned`（`[[記事 ID, [観点]]]`、指定の参考記事）、`years`（`[から, まで]`、自動で選ぶ参考記事の年の範囲。`null` で全期間）です。
 - 構成の章には `refs`（`[[記事 ID, [観点]]]`）で、その章の手本にする記事を付けられます。1 章 2 本、全体で 4 本までです。本文を書くとき、その記事を参考記事に加え、章ごとに示します。
 
+### 本人の記事で追加学習を試す（Phase 8、ADR 0022）
+
+学習用の記事から「依頼 → 本人の記事」の組を作り、手元のモデルを LoRA で追加学習して比べます。評価に使う記事（検証用と、`train-loo` の 20 件）は学習に入れません。
+
+```sh
+bw make-eval-tasks --provider gemini --source train-sft   # 学習用の残りの記事から依頼を作る
+bw export-sft                                             # models/sft/<ID>/ に train.jsonl・valid.jsonl
+```
+
+mlx-lm（Apple Silicon）で学習して、同じ評価タスクを書かせる例です。mlx-lm はこのプロジェクトとは別の環境に入れます。
+
+```sh
+mlx_lm.lora --model <モデル> --train --data models/sft/<ID> --adapter-path models/lora/<名前> \
+  --iters 80 --batch-size 1 --num-layers 16 --learning-rate 1e-5 --max-seq-length 6144 \
+  --mask-prompt --grad-checkpoint
+mlx_lm.server --model <モデル> --port 8080 &
+bw baseline --provider local --model <モデル> --dataset <評価データ> --condition local_base
+BW_LOCAL_ADAPTER=models/lora/<名前> bw baseline --provider local --model <モデル> \
+  --dataset <評価データ> --condition local_sft
+bw evaluate --dataset <評価データ>
+```
+
+- 会話テンプレートが、学習のときだけ答えの頭に何かを足すモデルがあります。たとえば Qwen3 は、空の `<think></think>` を足します。そのまま学習すると、使うときの形と食い違って出力が崩れます。学習の前に、答えが本文から始まるか確かめてください。Qwen3 では、テンプレートの `{%- if loop.last or (not loop.last and reasoning_content) %}` を `{%- if reasoning_content %}` に直したモデルの複製を使います。
+- Ollama で動かすときは `BW_LOCAL_URL=http://127.0.0.1:11434/v1` にします。
+
 ### AI から使う（MCP）
 
 執筆サービスの設定画面「AI との接続（MCP）」にある URL（`https://<サービスのホスト>/mcp`）を、Claude などのカスタムコネクタに加えます。接続するときに Wagaya ID でログインし、許可する範囲を選びます。

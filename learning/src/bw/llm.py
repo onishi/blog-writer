@@ -422,16 +422,25 @@ class LocalProvider:
     mlx_lm.server, Ollama (`/v1`) and llama.cpp's server all speak it. No SDK and no key:
     the server runs on this machine. The model name is what the server calls it, e.g. a
     Hugging Face id for mlx_lm.server or `qwen3:8b` for Ollama. With a LoRA adapter, start
-    the server with it (`mlx_lm.server --adapter-path ...`) and give the run its own --model
-    or --condition, so its outputs are told apart from the base model's.
+    the server with it (`mlx_lm.server --adapter-path ...`), or name it per request with
+    $BW_LOCAL_ADAPTER (mlx_lm.server's `adapters`). The adapter's folder name joins the model
+    name (`model+adapter`), so its calls and cassettes are told apart from the base model's.
     """
 
     name = "local"
 
-    def __init__(self, model: str, base_url: str | None = None, temperature: float | None = None):
+    def __init__(
+        self,
+        model: str,
+        base_url: str | None = None,
+        temperature: float | None = None,
+        adapter: str | None = None,
+    ):
         if not model:
             raise LLMError("the local provider needs --model (the name the server uses)")
-        self.model = model
+        self.served = model
+        self.adapter = adapter if adapter is not None else os.environ.get("BW_LOCAL_ADAPTER")
+        self.model = f"{model}+{Path(self.adapter).name}" if self.adapter else model
         self.base_url = (base_url or os.environ.get("BW_LOCAL_URL") or DEFAULT_LOCAL_URL).rstrip(
             "/"
         )
@@ -442,7 +451,7 @@ class LocalProvider:
 
     def complete(self, req: LLMRequest) -> LLMResponse:
         body: dict = {
-            "model": self.model,
+            "model": self.served,
             "messages": [
                 {"role": "system", "content": req.system},
                 {"role": "user", "content": req.user},
@@ -452,6 +461,8 @@ class LocalProvider:
         }
         if self.temperature is not None:
             body["temperature"] = self.temperature
+        if self.adapter:
+            body["adapters"] = self.adapter
         if req.json_schema is not None:
             body["response_format"] = {
                 "type": "json_schema",
@@ -486,7 +497,7 @@ class LocalProvider:
         usage = data.get("usage") or {}
         return LLMResponse(
             text=text,
-            model=self.model,  # the name we asked for: servers report paths or tags
+            model=self.model,  # what we asked for (+adapter): servers report paths or tags
             input_tokens=usage.get("prompt_tokens"),
             output_tokens=usage.get("completion_tokens"),
             stop_reason=finish or "stop",

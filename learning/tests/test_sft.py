@@ -157,6 +157,14 @@ def test_local_provider_talks_openai_chat(server):
     assert body["model"] == "my-model" and body["temperature"] == 0.2
     assert [m["role"] for m in body["messages"]] == ["system", "user"]
     assert body["response_format"]["json_schema"]["schema"] == {"type": "object"}
+    assert "adapters" not in body
+
+    tuned = llm.LocalProvider("my-model", base_url=server, adapter="/x/lora/run1")
+    assert tuned.model == "my-model+run1"
+    resp = tuned.complete(_req())
+    _, body = _Server.seen[1]
+    assert body["model"] == "my-model" and body["adapters"] == "/x/lora/run1"
+    assert resp.model == "my-model+run1"
 
 
 def test_local_provider_errors(server):

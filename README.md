@@ -402,8 +402,9 @@ API を直接呼ぶ場合は次のとおりです。
 |---|---|
 | `bw import FILE` | はてなブログのエクスポート、WordPress・note のエクスポート（WXR）、Markdown ファイルのフォルダを取り込む（フォルダなら Markdown、WXR はファイルの中身で判断。`--format` で指定もできる。Markdown は `--url-pattern` で記事の URL） |
 | `bw split` | 学習・検証・テストに分ける（一度決まった記事の分割は変わらない） |
-| `bw make-eval-tasks` | 検証用の記事から執筆依頼を作る（本人の文章が 300 字未満の記事は使わない。`--min-chars` で変更。`--source train-loo` で学習用の記事から） |
-| `bw baseline` | 通常の LLM で記事を生成する |
+| `bw make-eval-tasks` | 検証用の記事から執筆依頼を作る（本人の文章が 300 字未満の記事は使わない。`--min-chars` で変更。`--source train-loo` で学習用の記事から、`--source train-sft` で追加学習のデータ用に残りの学習用の記事から） |
+| `bw baseline` | 通常の LLM で記事を生成する（`--condition` で条件に名前を付ける。例：ローカルのモデルを `local_base`） |
+| `bw export-sft` | 追加学習のデータ（依頼 → 本人の記事）を `models/sft/` に書き出す（`train.jsonl`・`valid.jsonl`・`manifest.json`） |
 | `bw extract` | 学習用の記事の文体の特徴を取る（`--llm` で LLM による文体分析も） |
 | `bw cluster` | 学習用の記事を文体でクラスタに分け、LLM で名前を付ける（`--k` で数を指定、`--no-name` で名前なし） |
 | `bw clusters` | クラスタの結果を表示する（既定は最新） |
@@ -444,10 +445,12 @@ API を直接呼ぶ場合は次のとおりです。
 | 変数 | 既定値 | 内容 |
 |---|---|---|
 | `BW_DB` | `datasets/bw.sqlite` | データベースのパス |
-| `BW_PROVIDER` | `fake` | `fake`（オフライン）／`gemini`／`record`（呼び出して保存）／`replay`（保存済みを再生） |
+| `BW_PROVIDER` | `fake` | `fake`（オフライン）／`gemini`／`local`（手元の OpenAI 互換サーバー）／`record`（呼び出して保存）／`replay`（保存済みを再生） |
 | `BW_MODEL` | `gemini-3.8-flash` | 使うモデル（例：`gemini-4-hydrogen`） |
 | `BW_CASSETTES` | `datasets/cassettes` | `record`／`replay` の保存先 |
 | `GEMINI_API_KEY` | なし | Gemini の API キー |
+| `BW_LOCAL_URL` | `http://127.0.0.1:8080/v1` | `local` の宛先（mlx_lm.server、Ollama は `http://127.0.0.1:11434/v1`） |
+| `BW_TEMPERATURE` | サーバーの既定 | `local` の温度 |
 | `BW_SERVICE_URL` | なし | 執筆サービスの URL（`deploy`・`pull-feedback`・`cycle` など） |
 | `BW_SERVICE_TOKEN` | なし | 執筆サービスのトークン。なければ `BW_SERVICE_TOKEN_FILE`（既定 `~/.config/blog-writer/service-token`、本人だけが読めること）から読む |
 

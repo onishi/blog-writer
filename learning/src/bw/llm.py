@@ -4,6 +4,8 @@ Providers:
 - fake      deterministic, offline. Builds output from `request.metadata`; for tests and CI.
 - gemini    Google Gemini via the official SDK (`pip install -e '.[gemini]'`).
 - anthropic Claude via the official SDK (`pip install -e '.[anthropic]'`).
+- local     a model on this machine behind an OpenAI-compatible server (mlx_lm.server, Ollama,
+            llama.cpp); $BW_LOCAL_URL, default http://127.0.0.1:8080/v1 (Phase 8, ADR 0022).
 - replay    returns recorded responses from a cassette directory; fails on a miss.
 - record    calls a real provider ($BW_RECORD_PROVIDER, default gemini) and writes cassettes.
 
@@ -17,6 +19,8 @@ import json
 import os
 import sqlite3
 import time
+import urllib.error
+import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -25,6 +29,8 @@ from .ids import now, sha256, ulid
 
 DEFAULT_MODELS = {"gemini": "gemini-3.8-flash", "anthropic": "claude-opus-5-5"}
 DEFAULT_REAL_PROVIDER = "gemini"
+DEFAULT_LOCAL_URL = "http://127.0.0.1:8080/v1"
+LOCAL_TIMEOUT_S = 900  # a long article from a small local model can take minutes
 DEFAULT_EFFORT = "medium"  # anthropic only
 
 
@@ -407,6 +413,95 @@ class GeminiProvider:
         )
 
 
+# -- local -------------------------------------------------------------------
+
+
+class LocalProvider:
+    """A local model behind an OpenAI-compatible `/chat/completions` (ADR 0022).
+
+    mlx_lm.server, Ollama (`/v1`) and llama.cpp's server all speak it. No SDK and no key:
+    the server runs on this machine. The model name is what the server calls it, e.g. a
+    Hugging Face id for mlx_lm.server or `qwen3:8b` for Ollama. With a LoRA adapter, start
+    the server with it (`mlx_lm.server --adapter-path ...`) and give the run its own --model
+    or --condition, so its outputs are told apart from the base model's.
+    """
+
+    name = "local"
+
+    def __init__(self, model: str, base_url: str | None = None, temperature: float | None = None):
+        if not model:
+            raise LLMError("the local provider needs --model (the name the server uses)")
+        self.model = model
+        self.base_url = (base_url or os.environ.get("BW_LOCAL_URL") or DEFAULT_LOCAL_URL).rstrip(
+            "/"
+        )
+        env_t = os.environ.get("BW_TEMPERATURE")
+        self.temperature = (
+            temperature if temperature is not None else (float(env_t) if env_t else None)
+        )
+
+    def complete(self, req: LLMRequest) -> LLMResponse:
+        body: dict = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": req.system},
+                {"role": "user", "content": req.user},
+            ],
+            "max_tokens": req.max_tokens,
+            "stream": False,
+        }
+        if self.temperature is not None:
+            body["temperature"] = self.temperature
+        if req.json_schema is not None:
+            body["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {"name": req.purpose, "schema": req.json_schema},
+            }
+        http = urllib.request.Request(
+            self.base_url + "/chat/completions",
+            data=json.dumps(body, ensure_ascii=False).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(http, timeout=LOCAL_TIMEOUT_S) as r:
+                data = json.loads(r.read())
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode(errors="replace")[:300]
+            raise LLMError(f"local server error {exc.code}: {detail}") from exc
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+            raise LLMError(f"cannot reach the local server at {self.base_url}: {exc}") from exc
+        except json.JSONDecodeError as exc:
+            raise LLMError("local server did not answer with JSON") from exc
+        choices = data.get("choices") or []
+        if not choices:
+            raise LLMError("local server returned no choices")
+        finish = choices[0].get("finish_reason")
+        if finish == "length":
+            raise LLMError("output hit max_tokens; increase max_tokens")
+        text = (choices[0].get("message") or {}).get("content") or ""
+        text = _strip_think(text)
+        if not text:
+            raise LLMError("local server returned an empty response")
+        usage = data.get("usage") or {}
+        return LLMResponse(
+            text=text,
+            model=self.model,  # the name we asked for: servers report paths or tags
+            input_tokens=usage.get("prompt_tokens"),
+            output_tokens=usage.get("completion_tokens"),
+            stop_reason=finish or "stop",
+        )
+
+
+def _strip_think(text: str) -> str:
+    """Drop a leading <think>...</think> block that reasoning models put before the answer."""
+    s = text.lstrip()
+    if s.startswith("<think>"):
+        end = s.find("</think>")
+        s = s[end + len("</think>") :] if end >= 0 else ""
+    return s.strip()
+
+
 # -- replay / record ---------------------------------------------------------
 
 
@@ -457,18 +552,22 @@ def make_provider(
             return GeminiProvider(model or DEFAULT_MODELS["gemini"])
         if kind == "anthropic":
             return AnthropicProvider(model or DEFAULT_MODELS["anthropic"], effort)
-        raise ValueError(f"unknown real provider {kind!r} (gemini | anthropic)")
+        if kind == "local":
+            return LocalProvider(model or "")
+        raise ValueError(f"unknown real provider {kind!r} (gemini | anthropic | local)")
 
     if name == "fake":
         return FakeProvider(model or "fake-model")
-    if name in ("gemini", "anthropic"):
+    if name in ("gemini", "anthropic", "local"):
         return make_real(name)
     if name == "replay":
         # the cassette key includes the model, so replay with the model that recorded
         return ReplayProvider(cassette_dir, model or DEFAULT_MODELS.get(real, real))
     if name == "record":
         return RecordingProvider(make_real(real), cassette_dir)
-    raise ValueError(f"unknown provider {name!r} (fake | gemini | anthropic | replay | record)")
+    raise ValueError(
+        f"unknown provider {name!r} (fake | gemini | anthropic | local | replay | record)"
+    )
 
 
 def call(conn: sqlite3.Connection, provider: Provider, req: LLMRequest) -> tuple[str, LLMResponse]:

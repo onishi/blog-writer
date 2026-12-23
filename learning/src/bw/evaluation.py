@@ -13,6 +13,7 @@ and briefs above the threshold are flagged and skipped by default.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import statistics
 from dataclasses import dataclass, field
@@ -115,7 +116,20 @@ def _finish_job(conn: sqlite3.Connection, job_id: str, result: BatchResult) -> N
         )
 
 
-SOURCES = ("validation", "train-loo")
+SOURCES = ("validation", "train-loo", "train-sft")
+# train_sft: briefs of train articles for fine-tuning data (ADR 0022). Training data, so never
+# a default dataset and never generated or scored against.
+TRAINING_SPLITS = ("train_sft",)
+SPLIT_OF_SOURCE = {
+    "validation": "validation",
+    "test": "test",
+    "train-loo": "train_loo",
+    "train-sft": "train_sft",
+}
+# names `run_baseline --condition` may not take: they belong to other generators
+RESERVED_CONDITIONS = frozenset(
+    {"rag_only", "profile_rag", "profile_rag_mode", "staged", "staged_pref", "human_other"}
+)
 DEFAULT_LOO_LIMIT = 20
 
 
@@ -167,7 +181,7 @@ def make_eval_tasks(
             " params, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
                 dataset_id,
-                {"validation": "validation", "test": "test"}.get(source, "train_loo"),
+                SPLIT_OF_SOURCE[source],
                 split_version,
                 EVAL_TASK_PROMPT_VERSION,
                 provider.model,
@@ -181,6 +195,12 @@ def make_eval_tasks(
         articles = held_out_articles(conn, source, purpose="make_eval_tasks", allow_test=allow_test)
         result.too_short = sum(1 for a in articles if len(a["normalized_body"]) < min_chars)
         articles = [a for a in articles if len(a["normalized_body"]) >= min_chars]
+        if limit is not None:
+            articles = articles[:limit]
+    elif source == "train-sft":
+        from .sft import sft_articles  # sft imports this module
+
+        articles = sft_articles(conn, min_chars)
         if limit is not None:
             articles = articles[:limit]
     else:
@@ -241,7 +261,9 @@ def make_eval_tasks(
 def latest_dataset(conn: sqlite3.Connection) -> str:
     row = conn.execute(
         # the test set is never a default: only release checks name it
-        "SELECT id FROM eval_datasets WHERE split != 'test' ORDER BY created_at DESC, id LIMIT 1"
+        # nor are fine-tuning briefs: they are training data
+        "SELECT id FROM eval_datasets WHERE split NOT IN ('test', 'train_sft')"
+        " ORDER BY created_at DESC, id LIMIT 1"
     ).fetchone()
     if row is None:
         raise RuntimeError("no eval dataset; run `bw make-eval-tasks` first")
@@ -309,6 +331,11 @@ def _tasks(
     if row and row["split"] == "test" and not allow_test:
         raise HeldOutAccessError(
             f"{dataset_id} is built from the test split; only `bw release-check` reads it"
+        )
+    if row and row["split"] in TRAINING_SPLITS:
+        raise ValueError(
+            f"{dataset_id} holds fine-tuning briefs; a model trained on them cannot be judged"
+            " on them. Evaluate on a validation or train_loo set"
         )
     sql = "SELECT * FROM eval_tasks WHERE dataset_id = ?"
     if not include_flagged:
@@ -401,10 +428,18 @@ def run_baseline(
     max_calls: int | None = None,
     include_flagged: bool = False,
     allow_test: bool = False,
+    condition: str = "plain_llm",
 ) -> BatchResult:
+    """Brief -> article with no references or profile. `condition` names the runs, so a
+    local or fine-tuned model (Phase 8) is scored beside `plain_llm` on the same tasks."""
+    check_condition(condition)
     dataset_id = dataset_id or latest_dataset(conn)
     result = BatchResult(dataset_id=dataset_id)
-    job_id = _start_job(conn, "baseline", {"dataset_id": dataset_id, "model": provider.model})
+    job_id = _start_job(
+        conn,
+        "baseline",
+        {"dataset_id": dataset_id, "model": provider.model, "condition": condition},
+    )
     for task in _tasks(conn, dataset_id, include_flagged, allow_test):
         brief = json.loads(task["brief"])
         req = llm.LLMRequest(
@@ -418,8 +453,8 @@ def run_baseline(
         input_hash = req.request_hash(provider.model)
         if conn.execute(
             "SELECT 1 FROM generation_runs WHERE target_type = 'eval_task' AND target_id = ?"
-            " AND condition = 'plain_llm' AND input_hash = ?",
-            (task["id"], input_hash),
+            " AND condition = ? AND input_hash = ?",
+            (task["id"], condition, input_hash),
         ).fetchone():
             result.skipped += 1
             continue
@@ -432,10 +467,11 @@ def run_baseline(
                 conn.execute(
                     "INSERT INTO generation_runs (id, target_type, target_id, condition, model,"
                     " prompt_version, input_hash, output, llm_call_id, created_at)"
-                    " VALUES (?, 'eval_task', ?, 'plain_llm', ?, ?, ?, ?, ?, ?)",
+                    " VALUES (?, 'eval_task', ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         ulid("gen"),
                         task["id"],
+                        condition,
                         resp.model,
                         BASELINE_PROMPT_VERSION,
                         input_hash,
@@ -449,6 +485,13 @@ def run_baseline(
             result.failed.append({"item": task["id"], "error": repr(exc)})
     _finish_job(conn, job_id, result)
     return result
+
+
+def check_condition(name: str) -> None:
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", name):
+        raise ValueError(f"condition {name!r}: lowercase letters, digits and _ only")
+    if name in RESERVED_CONDITIONS:
+        raise ValueError(f"condition {name!r} belongs to another generator")
 
 
 HUMAN_OTHER_K = 5

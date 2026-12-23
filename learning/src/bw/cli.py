@@ -123,9 +123,20 @@ def cmd_baseline(args, conn) -> int:
         dataset_id=args.dataset,
         max_calls=args.max_calls,
         include_flagged=args.include_flagged,
+        condition=args.condition,
     )
     _print(result.as_dict())
     return 1 if result.failed else 0
+
+
+def cmd_export_sft(args, conn) -> int:
+    from . import sft
+
+    out = Path(args.out) if args.out else None
+    dataset_id = args.dataset or sft.latest_sft_dataset(conn)
+    out = out or _repo_root() / "models" / "sft" / dataset_id
+    _print(sft.export(conn, out, dataset_id=dataset_id, valid_share=args.valid_share))
+    return 0
 
 
 def cmd_evaluate(args, conn) -> int:
@@ -979,7 +990,7 @@ def build_parser() -> argparse.ArgumentParser:
     def llm_opts(sp):
         sp.add_argument(
             "--provider",
-            choices=["fake", "gemini", "anthropic", "replay", "record"],
+            choices=["fake", "gemini", "anthropic", "local", "replay", "record"],
             help="default: $BW_PROVIDER or fake",
         )
         sp.add_argument(
@@ -1034,7 +1045,8 @@ def build_parser() -> argparse.ArgumentParser:
         choices=evaluation.SOURCES,
         default="validation",
         help="train-loo: also make tasks from train articles, each left out of its own"
-        f" generation (default --limit {evaluation.DEFAULT_LOO_LIMIT})",
+        f" generation (default --limit {evaluation.DEFAULT_LOO_LIMIT}); train-sft: briefs of the"
+        " other train articles, for fine-tuning data (`bw export-sft`)",
     )
     sp.set_defaults(func=cmd_make_eval_tasks)
 
@@ -1042,7 +1054,22 @@ def build_parser() -> argparse.ArgumentParser:
     llm_opts(sp)
     sp.add_argument("--dataset")
     sp.add_argument("--include-flagged", action="store_true")
+    sp.add_argument(
+        "--condition",
+        default="plain_llm",
+        help="name the runs, e.g. local_base or local_sft for a local or fine-tuned model"
+        " (scored beside plain_llm by `bw evaluate`)",
+    )
     sp.set_defaults(func=cmd_baseline)
+
+    sp = sub.add_parser(
+        "export-sft",
+        help="write fine-tuning data (brief -> the author's article) from train-sft briefs",
+    )
+    sp.add_argument("--dataset", help="default: the newest train-sft brief set")
+    sp.add_argument("--out", help="default: <repo>/models/sft/<dataset>")
+    sp.add_argument("--valid-share", type=float, default=0.1)
+    sp.set_defaults(func=cmd_export_sft)
 
     sp = sub.add_parser("evaluate", help="score generations against the originals")
     sp.add_argument("--dataset")

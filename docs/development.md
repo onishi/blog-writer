@@ -57,6 +57,7 @@ apps/web/                  執筆サービス（Cloudflare Workers、Hono。D1�
   migrations/NNNN_*.sql    D1 のスキーマ（連番、追加のみ）
   ui/                      画面（React / Vite）。pages/ に画面ごとのファイル
   test/                    vitest（Workers の実行環境）
+  e2e/                     画面のテスト（Playwright）と、その模擬環境の起動
 packages/schema/           JSON Schema（Python と TypeScript の共通契約）
 packages/artifact-loader/  成果物の読み込みと検証（Node、依存なし。`node verify.mjs <dir>`）
 packages/writing-engine/   成果物から生成プロンプトを組み立てる（TypeScript、依存なし。ADR 0010）
@@ -65,7 +66,7 @@ datasets/ models/ evaluations/   実データ（Git 管理外）
 docs/                      仕様・計画・ADR・報告
 ```
 
-`apps/web/` は執筆サービス（Hono / Workers / D1 / R2）。`npm test` は Workers の実行環境を手元で動かして試す（ADR 0011）。テストの LLM は `fake`（ADR 0012）。画面は `ui/`（React / Vite）で、`npm run build` で `dist/` に出す（ADR 0013）。Node は 22.18 以上（TypeScript をそのまま実行するため。CI は 24）。
+`apps/web/` は執筆サービス（Hono / Workers / D1 / R2）。`npm test` は Workers の実行環境を手元で動かして試す（ADR 0011）。`npm run build && npm run e2e` は、画面をブラウザで操作して試す（Playwright。手元の `wrangler dev` を空の D1・ログインなし・偽の LLM で立ち上げる。ADR 0025。初回は `npx playwright install chromium-headless-shell`）。テストの LLM は `fake`（ADR 0012）。画面は `ui/`（React / Vite）で、`npm run build` で `dist/` に出す（ADR 0013）。Node は 22.18 以上（TypeScript をそのまま実行するため。CI は 24）。
 
 ## セットアップとテスト
 

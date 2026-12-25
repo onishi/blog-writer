@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ASPECTS, type Pick } from "../api.ts";
 import { useApi } from "../hooks.tsx";
 
@@ -23,6 +23,7 @@ export function BriefForm(props: {
   artifactId?: string;
 }) {
   const i = props.initial ?? {};
+  const fid = useId();
   const [theme, setTheme] = useState(i.theme ?? "");
   const [points, setPoints] = useState((i.key_points ?? []).join("\n"));
   const [purpose, setPurpose] = useState(i.purpose && i.purpose !== "（指定なし）" ? i.purpose : "");
@@ -52,14 +53,14 @@ export function BriefForm(props: {
         });
       }}
     >
-      <label>
+      <label htmlFor={`${fid}-theme`}>
         テーマ<span className="tag-required">必須</span>
       </label>
-      <input value={theme} onChange={(e) => setTheme(e.target.value)} required placeholder="例：新しい Mac を買ったときの設定" />
-      <label>
+      <input id={`${fid}-theme`} value={theme} onChange={(e) => setTheme(e.target.value)} required placeholder="例：新しい Mac を買ったときの設定" />
+      <label htmlFor={`${fid}-points`}>
         盛り込む事実・体験<span className="tag-optional">任意</span>
       </label>
-      <textarea rows={4} value={points} onChange={(e) => setPoints(e.target.value)} placeholder={"1 行に 1 つ、書きたい順に。ここ（と下のメモ）にない事実は AI に書かせません\n例：Homebrew から入れた\n例：Caps Lock を Control にした"} />
+      <textarea id={`${fid}-points`} rows={4} value={points} onChange={(e) => setPoints(e.target.value)} placeholder={"1 行に 1 つ、書きたい順に。ここ（と下のメモ）にない事実は AI に書かせません\n例：Homebrew から入れた\n例：Caps Lock を Control にした"} />
       <MemoField value={memo} onChange={setMemo} />
       <details className="optional" open={customized}>
         <summary>
@@ -68,20 +69,20 @@ export function BriefForm(props: {
         </summary>
       <div className="grid">
         <div>
-          <label>目的</label>
-          <input value={purpose} onChange={(e) => setPurpose(e.target.value)} />
+          <label htmlFor={`${fid}-purpose`}>目的</label>
+          <input id={`${fid}-purpose`} value={purpose} onChange={(e) => setPurpose(e.target.value)} />
         </div>
         <div>
-          <label>想定読者</label>
-          <input value={audience} onChange={(e) => setAudience(e.target.value)} />
+          <label htmlFor={`${fid}-audience`}>想定読者</label>
+          <input id={`${fid}-audience`} value={audience} onChange={(e) => setAudience(e.target.value)} />
         </div>
         <div>
-          <label>目安の文字数</label>
-          <input type="number" min={200} max={20000} step={100} value={length} onChange={(e) => setLength(Number(e.target.value))} />
+          <label htmlFor={`${fid}-length`}>目安の文字数</label>
+          <input id={`${fid}-length`} type="number" min={200} max={20000} step={100} value={length} onChange={(e) => setLength(Number(e.target.value))} />
         </div>
         <div>
-          <label>書き方のモード</label>
-          <select value={mode ?? ""} disabled={!useProfile} onChange={(e) => setMode(e.target.value === "" ? null : Number(e.target.value))}>
+          <label htmlFor={`${fid}-mode`}>書き方のモード</label>
+          <select id={`${fid}-mode`} value={mode ?? ""} disabled={!useProfile} onChange={(e) => setMode(e.target.value === "" ? null : Number(e.target.value))}>
             <option value="">おまかせ（参考記事から選ぶ）</option>
             {profile.data?.clusters.map((c) => (
               <option key={c.index} value={c.index}>
@@ -144,11 +145,12 @@ export function BriefForm(props: {
 
 /** 下書き・メモ: a partial draft or notes of what to write; plan, outline and body follow it. */
 export function MemoField({ value, onChange, rows = 6, bare = false }: { value: string; onChange: (v: string) => void; rows?: number; bare?: boolean }) {
+  const id = useId();
   return (
     <>
       {!bare && (
       <>
-      <label>
+      <label htmlFor={id}>
         下書き・メモ<span className="tag-optional">任意</span>
       </label>
       <p className="muted" style={{ margin: "0 0 6px" }}>
@@ -157,6 +159,8 @@ export function MemoField({ value, onChange, rows = 6, bare = false }: { value: 
       </>
       )}
       <textarea
+        id={id}
+        aria-label={bare ? "下書き・メモ" : undefined}
         rows={rows}
         value={value}
         onChange={(e) => onChange(e.target.value)}

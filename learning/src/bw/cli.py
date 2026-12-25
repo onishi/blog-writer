@@ -20,6 +20,7 @@ from . import (
     cycle,
     db,
     deploy,
+    embedding,
     evaluation,
     experiment,
     feedback,
@@ -51,6 +52,22 @@ def _db_path(args) -> Path:
     if env := os.environ.get("BW_DB"):
         return Path(env)
     return _repo_root() / "datasets" / "bw.sqlite"
+
+
+def _embedder(args) -> embedding.Embedder | None:
+    """The embedder for `--search hybrid` (None for BM25): fake with the fake provider."""
+    if getattr(args, "search", "bm25") != "hybrid":
+        return None
+    name = getattr(args, "embedder", None)
+    if name is None:
+        # commands without --provider (search) call no model, so they default to gemini
+        provider = (
+            (getattr(args, "provider", None) or os.environ.get("BW_PROVIDER", "fake"))
+            if hasattr(args, "provider")
+            else "gemini"
+        )
+        name = "fake" if provider == "fake" else "gemini"
+    return embedding.make_embedder(name)
 
 
 def _provider(args) -> llm.Provider:
@@ -719,7 +736,7 @@ def cmd_preference(args, conn) -> int:
 
 def cmd_prompt_cases(args, conn) -> int:
     ds = args.dataset or experiment.default_datasets(conn)
-    cases = generate.prompt_cases(conn, ds)
+    cases = generate.prompt_cases(conn, ds, _embedder(args))
     Path(args.out).write_text(json.dumps(cases, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{len(cases)} prompts from {', '.join(ds)} -> {args.out}")
     return 0
@@ -748,9 +765,17 @@ def cmd_compare_runs(args, conn) -> int:
     return 0 if r["not_worse"] else 1
 
 
+def cmd_embed(args, conn) -> int:
+    _print(embedding.embed_articles(conn, embedding.make_embedder(args.embedder)))
+    return 0
+
+
 def cmd_search(args, conn) -> int:
-    index = search.build_index(conn)
-    for h in index.search(args.query, k=args.k):
+    emb = _embedder(args)
+    vectors = embedding.article_vectors(conn, embedding.spec_of(emb)) if emb else None
+    index = search.build_index(conn, vectors=vectors)
+    qvec = embedding.query_vector(conn, emb, args.query) if emb else None
+    for h in index.search(args.query, k=args.k, qvec=qvec):
         a = h.article
         print(f"{h.score:7.2f}  {(a['published_at'] or '')[:10]}  {a['title']}  ({a['id']})")
     return 0
@@ -766,6 +791,7 @@ def cmd_generate(args, conn) -> int:
         budget=args.budget,
         max_calls=args.max_calls,
         include_flagged=args.include_flagged,
+        embedder=_embedder(args),
     )
     _print(result.as_dict())
     return 1 if result.failed else 0
@@ -805,6 +831,7 @@ def cmd_write(args, conn) -> int:
         budget=args.budget,
         again=args.again,
         like=_pins([args.like])[0] if args.like else None,
+        embedder=_embedder(args),
     )
     if args.out:
         Path(args.out).write_text(w.text + "\n", encoding="utf-8")
@@ -986,6 +1013,19 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="bw", description="Blog Writer — local CLI")
     p.add_argument("--db", help="SQLite path (default: $BW_DB or <repo>/datasets/bw.sqlite)")
     sub = p.add_subparsers(dest="command", required=True)
+
+    def search_opts(sp):
+        sp.add_argument(
+            "--search",
+            choices=["bm25", "hybrid"],
+            default="bm25",
+            help="how references are found: BM25, or mixed with embeddings (`bw embed` first)",
+        )
+        sp.add_argument(
+            "--embedder",
+            choices=["gemini", "fake"],
+            help="for --search hybrid; default: fake with --provider fake, else gemini",
+        )
 
     def llm_opts(sp):
         sp.add_argument(
@@ -1264,6 +1304,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sp.add_argument("--dataset", action="append", help="default: validation and train_loo")
     sp.add_argument("--out", required=True)
+    search_opts(sp)
     sp.set_defaults(func=cmd_prompt_cases)
 
     sp = sub.add_parser(
@@ -1273,9 +1314,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("file", help="the JSONL file run-stages.ts wrote")
     sp.set_defaults(func=cmd_import_runs)
 
+    sp = sub.add_parser(
+        "embed", help="embed the learning articles for semantic search (only new or changed ones)"
+    )
+    sp.add_argument("--embedder", choices=["gemini", "fake"], default="gemini")
+    sp.set_defaults(func=cmd_embed)
+
     sp = sub.add_parser("search", help="search learning articles by theme")
     sp.add_argument("query")
     sp.add_argument("--k", type=int, default=10)
+    search_opts(sp)
     sp.set_defaults(func=cmd_search)
 
     sp = sub.add_parser("similar", help="learning articles closest in style to one (not theme)")
@@ -1288,6 +1336,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--condition", choices=generate.CONDITIONS, default="profile_rag")
     sp.add_argument("--dataset")
     sp.add_argument("--profile", help="profile id (default: the active one)")
+    search_opts(sp)
     sp.add_argument(
         "--budget", type=int, default=generate.DEFAULT_BUDGET, help="reference characters"
     )
@@ -1321,6 +1370,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sp.add_argument("--again", action="store_true", help="write anew even if stored")
     sp.add_argument("--out", help="write the article to this file (default: stdout)")
+    search_opts(sp)
     sp.set_defaults(func=cmd_write)
 
     sp = sub.add_parser("show", help="trace a generation to its brief, profile and references")

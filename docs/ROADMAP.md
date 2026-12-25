@@ -30,11 +30,11 @@ Phase 0–5 のチェック欄は、作業中に更新していない。各フ�
 | フェーズ | 状態 | 記録 |
 |---|---|---|
 | Phase 0 | 完了 | `reports/phase-0.md` |
-| Phase 1 | 完了（単独の報告はなく、Phase 2 の報告に含めた）。検索は文字 bigram の BM25 にした。Embedding・形態素解析は入れていない | ADR 0007、`reports/phase-2.md` |
+| Phase 1 | 完了（単独の報告はなく、Phase 2 の報告に含めた）。検索は文字 bigram の BM25 にした。形態素解析は入れていない。Embedding は 2026-12-26 に比べたが BM25 より良いとは言えず、手元の選択肢（`--search hybrid`）にとどめた | ADR 0007、ADR 0024 |
 | Phase 2 | LLM の評価で Go と判断し、Phase 3 へ進んだ。本人のブラインド比較は、ページはあるが回答はまだない | `reports/phase-2.md` |
 | Phase 3 | 完了 | `reports/phase-3.md` |
 | Phase 4 | 完了 | `reports/phase-4.md` |
-| Phase 5 | 完了。`blog-writer.wagaya.org` で動いている。意味検索（5-C）は入れていない | `reports/phase-5.md`、ADR 0011–0015 |
+| Phase 5 | 完了。`blog-writer.wagaya.org` で動いている。意味検索（5-C）は比べて入れないと決めた（ADR 0024） | `reports/phase-5.md`、ADR 0011–0015 |
 | Phase 6・7 | 完了（実用 MVP） | `reports/phase-6-7.md` |
 | Phase 8 | 一部。本人の記事での SFT・LoRA は No-Go。選好学習・外部 GPU は、完成した記事が 30 件ほど溜まってから判断する | `reports/phase-8-sft.md`、ADR 0022 |
 | Phase 9 | 完了（MCP、定期実行、他ブログの取り込み、一括生成） | ADR 0018–0021 |

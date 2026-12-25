@@ -24,7 +24,8 @@ learning/                  Python CLI（bw）・学習・評価
     style.py               記事ごとの文体の特徴（統計、LLM による文体分析）
     cluster.py             文体クラスタ（k-means）と LLM による名前付け
     profile.py             文体プロファイル（時期・全体・クラスタのルールと根拠）
-    search.py              学習用記事の検索（文字 bigram の BM25）
+    search.py              学習用記事の検索（文字 bigram の BM25。Embedding と混ぜる hybrid も）
+    embedding.py           意味検索用の Embedding（記事と依頼。ADR 0024）
     generate.py            参考記事の選択、プロンプト組み立て、条件ごとの生成
     leaks.py               参考記事の事実の伏せ字と、出力に混ざっていないかの検出
     judge.py               条件名を隠した LLM による採点と集計
@@ -129,6 +130,7 @@ npx wrangler secret put HATENA_API_KEY                  # 任意：はてなブ�
 | `feedback_events`, `feedback_drafts`, `sync_cursors` | 執筆サービスから取り込んだ校正の記録、記事ごとの状態、取り込みの位置 |
 | `feedback_extractions`, `feedback_learned` | 記事ごとに読み取った校正の中身と、候補に入れた記事 |
 | `preferences`, `preference_evidence`, `preference_conflicts`, `preference_events` | 好みの候補、その根拠、競合、変更の履歴 |
+| `article_embeddings`, `query_embeddings` | 記事と依頼の Embedding（仕様ごと。ADR 0024） |
 
 ## データモデル（D1、執筆サービス）
 

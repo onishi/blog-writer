@@ -71,6 +71,7 @@ python3 tests/fixtures/make_hatena_fixture.py > tests/fixtures/hatena-sample.txt
 npx wrangler d1 migrations apply blog-writer --remote   # マイグレーションを足したとき
 npm run build && npx wrangler deploy                    # 画面と Worker
 npx wrangler secret put GEMINI_API_KEY                  # 鍵は対話で入れる。ファイルやチャットに書かない
+npx wrangler secret put HATENA_API_KEY                  # 任意：はてなブログへの下書き投稿（HATENA_ID・HATENA_BLOG_ID も。ADR 0023）
 ```
 
 - 置き場所は `https://blog-writer.wagaya.org`（カスタムドメイン）。`workers.dev` は止めてあります。

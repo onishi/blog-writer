@@ -24,4 +24,9 @@ export interface Env {
   GEMINI_MODEL?: string;
   /** a secret (`wrangler secret put GEMINI_API_KEY`), never a var */
   GEMINI_API_KEY?: string;
+  /** はてなブログへの下書き投稿 (ADR 0023): the Hatena ID, the blog ID (e.g. example.hatenablog.com)
+   * and the AtomPub API key from the blog's 詳細設定. Secrets, all three; absent: no button. */
+  HATENA_ID?: string;
+  HATENA_BLOG_ID?: string;
+  HATENA_API_KEY?: string;
 }

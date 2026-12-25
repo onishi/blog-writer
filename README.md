@@ -381,6 +381,7 @@ API を直接呼ぶ場合は次のとおりです。
 
 - 承認していない段階からは次を作りません。まとめて作るときだけ、出た案をそのまま承認します（記録に自動の印が付きます。[docs/adr/0020-batch-generation.md](docs/adr/0020-batch-generation.md)）。上流を変えると下流は「古い」と表示され、消えも上書きもされません。詳しくは [docs/adr/0012-drafts-and-staged-generation.md](docs/adr/0012-drafts-and-staged-generation.md) にあります。
 - LLM は Gemini を使います。手元で試すときは、`AUTH_MODE=local`・`GEMINI_API_KEY=…` を Git の外のファイルに書いて `npm run dev -- --env-file <そのファイル>` で渡すか、`.dev.vars` に `LLM_PROVIDER=fake` と書いて LLM を呼ばずに試します。Cloudflare では `wrangler secret put GEMINI_API_KEY` で置きます。
+- **はてなブログに下書きとして送る**（ADR 0023）：完成にした記事を、本文の画面から、はてなブログの下書きに送れます。公開はしません。送り直すと同じ下書きを更新します。はてなブログで公開済みの記事は書き換えません。使うには、ブログの詳細設定にある AtomPub の API キーを使って、`wrangler secret put HATENA_ID`・`HATENA_BLOG_ID`（例：`example.hatenablog.com`）・`HATENA_API_KEY` を置きます。本文は設定の書式（Markdown／はてな記法）で送るので、ブログの編集モードと合わせてください。
 - 生成のたびに、依頼・承認済みの企画と構成・参考記事の抜粋が Gemini に送られます。
 - `options` は `use_profile`（文体プロファイルを使うか）、`mode`（書き方のモード）、`pinned`（`[[記事 ID, [観点]]]`、指定の参考記事）、`years`（`[から, まで]`、自動で選ぶ参考記事の年の範囲。`null` で全期間）です。
 - 構成の章には `refs`（`[[記事 ID, [観点]]]`）で、その章の手本にする記事を付けられます。1 章 2 本、全体で 4 本までです。本文を書くとき、その記事を参考記事に加え、章ごとに示します。

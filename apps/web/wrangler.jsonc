@@ -31,7 +31,8 @@
   "vars": {
     // "wagaya": Wagaya ID login (default). "local": no login, only for requests to localhost
     // (wrangler dev); set in .dev.vars. Secrets (wrangler secret put): WAGAYA_CLIENT_SECRET,
-    // SESSION_SECRET, ALLOWED_SUBS, SERVICE_TOKEN, GEMINI_API_KEY. ADR 0014.
+    // SESSION_SECRET, ALLOWED_SUBS, SERVICE_TOKEN, GEMINI_API_KEY; optional HATENA_ID,
+    // HATENA_BLOG_ID, HATENA_API_KEY (draft posting, ADR 0023). ADR 0014.
     "AUTH_MODE": "wagaya",
     "WAGAYA_ISSUER": "https://auth.wagaya.org/api/auth",
     "WAGAYA_CLIENT_ID": "uRCjCuwjQLhMKUWBGpMepCbLLFXqnMxd"

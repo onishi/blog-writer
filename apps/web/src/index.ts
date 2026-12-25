@@ -8,6 +8,7 @@ import { authRoutes, requireUser, type User } from "./auth.ts";
 import type { Env } from "./env.ts";
 import * as drafts from "./drafts.ts";
 import * as settings from "./settings.ts";
+import * as hatena from "./hatena.ts";
 import * as preferences from "./preferences.ts";
 import * as sync from "./sync.ts";
 import { type Kind, ParseError } from "./drafts.ts";
@@ -184,6 +185,7 @@ api.post("/drafts/:id/title/suggest", async (c) =>
 );
 api.put("/drafts/:id/title", async (c) => c.json(await drafts.setTitle(c.env, c.req.param("id"), await body(c), actor(c))));
 api.get("/drafts/:id/feedback", async (c) => c.json(await drafts.feedback(c.env, c.req.param("id"))));
+api.post("/drafts/:id/hatena", async (c) => c.json(await hatena.post(c.env, c.req.param("id"), actor(c))));
 api.post("/drafts/:id/uncomplete", async (c) => c.json(await drafts.uncomplete(c.env, c.req.param("id"), actor(c))));
 api.put("/drafts/:id/rating", async (c) => c.json(await drafts.setRating(c.env, c.req.param("id"), (await body<{ score?: unknown; note?: unknown }>(c)) ?? {}, actor(c))));
 api.put("/drafts/:id/difficulty", async (c) => c.json(await drafts.setDifficulty(c.env, c.req.param("id"), (await body<{ difficulty?: unknown }>(c)) ?? {}, actor(c))));

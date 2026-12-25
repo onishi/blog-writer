@@ -78,6 +78,7 @@ interface View {
   learning_excluded: boolean;
   rating: { score: number; note: string | null; at: string } | null;
   difficulty: number | null;
+  hatena?: { configured: boolean; sent: { url: string | null; preview: string | null; at: string } | null };
   updated_at: string;
 }
 
@@ -1288,6 +1289,61 @@ function BodyView(props: {
   );
 }
 
+/** はてなブログへ下書きとして送る (ADR 0023). Two steps, so one click never sends; never publishes. */
+function HatenaPost({ view, onView, format }: { view: View; onView: (v: View) => void; format: Format }) {
+  const act = useAction();
+  const [asking, setAsking] = useState(false);
+  const sent = view.hatena?.sent ?? null;
+  const send = () =>
+    act.run(async () => {
+      const r = await api<{ draft: View }>(`/drafts/${view.id}/hatena`, { body: {} });
+      setAsking(false);
+      onView(r.draft);
+    });
+  return (
+    <div className="hatena-post">
+      <h3>はてなブログに下書きとして送る</h3>
+      <p className="muted">
+        公開はしません。はてなブログの下書きに入るので、見た目を確かめてから、はてなブログで公開してください。{FORMATS[format]}で送ります。ブログの編集モードと違うときは、設定で形式を合わせます。
+      </p>
+      {sent && (
+        <p>
+          <span className="badge ok">送り済み</span> {new Date(sent.at).toLocaleString()}
+          {sent.preview && (
+            <>
+              {" "}
+              <a href={sent.preview} target="_blank" rel="noreferrer">
+                プレビュー
+              </a>
+            </>
+          )}
+          {sent.url && (
+            <>
+              {" "}
+              <a className="muted" href={sent.url} target="_blank" rel="noreferrer">
+                公開したときの URL
+              </a>
+            </>
+          )}
+        </p>
+      )}
+      <Err error={act.error} />
+      {asking ? (
+        <div className="row">
+          <button className="primary" disabled={act.busy} onClick={send}>
+            {sent ? "送った下書きを、この本文で上書きする" : "下書きとして送る"}
+          </button>
+          <button disabled={act.busy} onClick={() => setAsking(false)}>
+            やめる
+          </button>
+        </div>
+      ) : (
+        <button onClick={() => setAsking(true)}>{sent ? "もう一度送る…" : "はてなブログに送る…"}</button>
+      )}
+    </div>
+  );
+}
+
 /** 完成: finish with the approved body; copy or download it, and the draft's feedback. */
 function Finish({ view, onView }: { view: View; onView: (v: View) => void }) {
   const act = useAction();
@@ -1349,6 +1405,7 @@ function Finish({ view, onView }: { view: View; onView: (v: View) => void }) {
             形式の既定と記法の細かい書き方は設定で
           </a>
         </div>
+        {done && view.hatena?.configured && <HatenaPost view={view} onView={onView} format={settings?.format ?? "markdown"} />}
       </section>
       <ArticleReader title={view.title ?? view.brief.theme} markdown={markdown} hatena={settings?.hatena} label={done ? "完成した本文" : "決めた本文"} />
       <details className="optional">

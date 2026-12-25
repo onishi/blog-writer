@@ -13,6 +13,9 @@ declare namespace Cloudflare {
     LLM_PROVIDER?: string;
     GEMINI_MODEL?: string;
     GEMINI_API_KEY?: string;
+    HATENA_ID?: string;
+    HATENA_BLOG_ID?: string;
+    HATENA_API_KEY?: string;
     FIXTURE_ARTIFACTS: { id: string; files: Record<string, string> }[];
     TEST_MIGRATIONS: import("cloudflare:test").D1Migration[];
   }

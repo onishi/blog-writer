@@ -22,7 +22,7 @@ const FROZEN = new Set(["staged", "active", "retired"]);
 export class RegistryError extends Error {
   constructor(
     message: string,
-    readonly status: 400 | 404 | 409 | 422 = 409,
+    readonly status: 400 | 404 | 409 | 422 | 500 | 502 | 503 = 409,
     readonly details: string[] = [],
   ) {
     super(message);

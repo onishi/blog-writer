@@ -83,6 +83,9 @@ interface DraftRow {
   rating_note: string | null;
   rated_at: string | null;
   difficulty: number | null;
+  hatena_url: string | null;
+  hatena_preview_url: string | null;
+  hatena_posted_at: string | null;
 }
 
 interface VersionRow {
@@ -133,7 +136,7 @@ async function sha256(text: string): Promise<string> {
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function event(env: Env, draftId: string, action: string, versionId: string | null, actor: string | null, note: string | null = null) {
+export function event(env: Env, draftId: string, action: string, versionId: string | null, actor: string | null, note: string | null = null) {
   return env.DB.prepare("INSERT INTO draft_events (id, draft_id, action, version_id, actor, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(
     ulid("dev"),
     draftId,
@@ -296,6 +299,11 @@ export async function view(env: Env, id: string) {
     learning_excluded: !!d.learning_excluded,
     rating: d.rating == null ? null : { score: d.rating, note: d.rating_note, at: d.rated_at },
     difficulty: d.difficulty,
+    // はてなブログへ下書きとして送ったか (ADR 0023); `configured`: the Worker has the secrets
+    hatena: {
+      configured: !!(env.HATENA_ID && env.HATENA_BLOG_ID && env.HATENA_API_KEY),
+      sent: d.hatena_posted_at ? { url: d.hatena_url, preview: d.hatena_preview_url, at: d.hatena_posted_at } : null,
+    },
     versions: shown,
     generations: gens.results.map((g) => ({ ...g, refs: JSON.parse(g.refs as string) })),
     created_by: d.created_by,

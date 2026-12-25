@@ -19,9 +19,27 @@
 | M2 評価ループ・成果物 | Phase 3–4 | 版を比較・昇格・ロールバックでき、成果物として外に出せる | ローカルのみ |
 | M3 執筆サービス | Phase 5–6 | Cloudflare 上で企画→構成→本文→部分修正→Markdown 出力ができる | ローカル＋Cloudflare |
 | **M4 実用MVP** | Phase 7 | 校正が学習に戻り、校正負担の推移を測れる | ローカル＋Cloudflare |
-| M5 発展 | Phase 8–9 | 重み学習の実験、MCP など外部連携 | 未定 |
+| M5 発展 | Phase 8–9 | 重み学習の実験、MCP など外部連携 | ローカル＋Cloudflare |
 
 優先度は SPEC.md §9 に従う：P0 = Phase 0–7、P1 = Phase 8–9・高度な可視化・定期実行、P2 = 複数ユーザー・課金・直接投稿・公開サービス化。
+
+### 0.1.1 現在の状況（2026-12-25）
+
+Phase 0–5 のチェック欄は、作業中に更新していない。各フェーズの状態はこの表と報告（`docs/reports/`）を正とする。
+
+| フェーズ | 状態 | 記録 |
+|---|---|---|
+| Phase 0 | 完了 | `reports/phase-0.md` |
+| Phase 1 | 完了（単独の報告はなく、Phase 2 の報告に含めた）。検索は文字 bigram の BM25 にした。Embedding・形態素解析は入れていない | ADR 0007、`reports/phase-2.md` |
+| Phase 2 | LLM の評価で Go と判断し、Phase 3 へ進んだ。本人のブラインド比較は、ページはあるが回答はまだない | `reports/phase-2.md` |
+| Phase 3 | 完了 | `reports/phase-3.md` |
+| Phase 4 | 完了 | `reports/phase-4.md` |
+| Phase 5 | 完了。`blog-writer.wagaya.org` で動いている。意味検索（5-C）は入れていない | `reports/phase-5.md`、ADR 0011–0015 |
+| Phase 6・7 | 完了（実用 MVP） | `reports/phase-6-7.md` |
+| Phase 8 | 一部。本人の記事での SFT・LoRA は No-Go。選好学習・外部 GPU は、完成した記事が 30 件ほど溜まってから判断する | `reports/phase-8-sft.md`、ADR 0022 |
+| Phase 9 | 完了（MCP、定期実行、他ブログの取り込み、一括生成） | ADR 0018–0021 |
+| P2：直接投稿 | はてなブログへの下書き送信だけ作った（2026-12-25）。公開は本人がはてなブログで行う | ADR 0023 |
+| P2：複数ユーザー・課金・公開サービス化 | 予定なし（個人で使う前提） | — |
 
 ### 0.2 依存関係
 

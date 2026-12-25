@@ -125,6 +125,8 @@ bw profile                           # 今のプロファイルを表示する�
 bw search "ホームベーカリー"          # 学習用の記事をテーマで探す
 ```
 
+意味の近さでも探せます（Embedding、Gemini）。`bw embed --embedder gemini` で学習用の記事を埋め込むと、`bw search`・`bw write`・`bw generate`・`bw prompt-cases` に `--search hybrid` を付けて、文字の一致（BM25）と意味の近さを半々で混ぜて探せます。評価では BM25 より良いとは言えなかったので、既定は BM25 のままで、執筆サービスでも使っていません（[ADR 0024](docs/adr/0024-semantic-search.md)）。
+
 プロファイルには次の 2 種類のルールが入ります。
 
 - 統計から作るルール：です・ます調の割合、一人称、文の長さ、見出しの数など。
@@ -455,7 +457,8 @@ bw evaluate --dataset <評価データ>
 | `bw rollback` | 有効な版が置き換えた前の版に戻す |
 | `bw eval-report` | 評価・採点・版の比較・最終判定の経過 |
 | `bw release-check` | テスト用の記事で有効なプロファイルを最終判定する（読んだ回数を記録） |
-| `bw search QUERY` | 学習用の記事をテーマで探す |
+| `bw embed` | 学習用の記事を埋め込む（意味検索用。新しい記事と本文が変わった記事だけ） |
+| `bw search QUERY` | 学習用の記事をテーマで探す（`--search hybrid` で意味の近さも混ぜる） |
 | `bw show` | 生成した記事の依頼・参考記事・プロファイルのルールと根拠記事・採点を表示する |
 | `bw import-runs FILE` | `packages/writing-engine/run-stages.ts` が段階的に書いた評価タスクの結果を、条件 `staged` として取り込む（`bw evaluate` で比べる） |
 | `bw similar` | 指定した記事に文体が近い記事を探す（テーマではなく書き方の近さ） |

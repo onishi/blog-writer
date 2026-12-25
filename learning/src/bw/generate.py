@@ -32,7 +32,7 @@ import sqlite3
 from collections import Counter
 from dataclasses import dataclass, field
 
-from . import cluster, leaks, llm, profile, search, style
+from . import cluster, embedding, leaks, llm, profile, search, style
 from .corpus import learning_articles
 from .evaluation import BatchResult, _finish_job, _start_job, _tasks, brief_prompt, latest_dataset
 from .ids import now, stable_id, ulid
@@ -165,6 +165,18 @@ def mode_of(prof: dict | None, article_id: str) -> int | None:
     return None
 
 
+def build_index(conn: sqlite3.Connection, embedder: embedding.Embedder | None = None):
+    """The index references are chosen from: BM25, or hybrid with the stored embeddings."""
+    vectors = None
+    if embedder is not None:
+        vectors = embedding.article_vectors(conn, embedding.spec_of(embedder))
+    return search.build_index(conn, min_chars=style.DEFAULT_MIN_CHARS, vectors=vectors)
+
+
+def query_vector(conn, embedder: embedding.Embedder | None, query: str) -> list[float] | None:
+    return embedding.query_vector(conn, embedder, query) if embedder is not None else None
+
+
 def select_references(
     conn: sqlite3.Connection,
     index: search.Index,
@@ -175,15 +187,17 @@ def select_references(
     exclude: set[str] | None = None,
     theme: str | None = None,
     common: set[str] | None = None,
+    qvec: list[float] | None = None,
 ) -> tuple[list[Reference], int | None]:
     """References in priority order, cut to the budget. Returns them and the chosen cluster.
 
     theme: the brief's theme; articles of its series are left out (pinned ones stay).
     common: the author's everyday words, which do not make a series.
+    qvec: the query's embedding, for an index with embeddings (hybrid search).
     """
     by_id = {a["id"]: a for a in index.articles}
     # 10 hits: spares for those dropped as the same series
-    hits = index.search(query, k=10, exclude=exclude)
+    hits = index.search(query, k=10, exclude=exclude, qvec=qvec)
     cluster_idx = choose_cluster(prof, [h.article["id"] for h in hits[:5]])
 
     candidates: list[Reference] = []
@@ -360,6 +374,7 @@ def write(
     budget: int = DEFAULT_BUDGET,
     again: bool = False,
     like: tuple[str, list[str]] | None = None,
+    embedder: embedding.Embedder | None = None,
 ) -> Written:
     """Write one article for a brief. The same request returns the stored article unless again.
 
@@ -394,12 +409,13 @@ def write(
         if mode not in indexes:
             raise ValueError(f"mode must be one of the profile's clusters {sorted(indexes)}")
     prof = prof_full if use_profile else None
-    index = search.build_index(conn, min_chars=style.DEFAULT_MIN_CHARS)
+    index = build_index(conn, embedder)
     query = " ".join([brief["theme"], *brief["key_points"]])
     common = _common(conn)
     refs, cluster_idx = select_references(
-        conn, index, query, prof_full, budget, pinned=pinned, theme=brief["theme"], common=common
-    )
+        conn, index, query, prof_full, budget, pinned=pinned, theme=brief["theme"],
+        common=common, qvec=query_vector(conn, embedder, query),
+    )  # fmt: skip
     req, version = _request(brief, refs, prof, mode if prof else None, None, common)
     input_hash = req.request_hash(provider.model)
     target_id = stable_id("brief", json.dumps(brief, ensure_ascii=False, sort_keys=True))
@@ -420,6 +436,7 @@ def write(
         "mode": mode,
         "brief": brief,
         "references": REFERENCES_VERSION,
+        "search": index.mode,
     }
     gen_id = _store(
         conn,
@@ -445,7 +462,10 @@ def run(
     max_calls: int | None = None,
     include_flagged: bool = False,
     allow_test: bool = False,
+    embedder: embedding.Embedder | None = None,
 ) -> BatchResult:
+    """Generate for every eval task. With an embedder, references come from hybrid search and
+    the runs are stored as `<condition>_hybrid`, to be scored beside the BM25 ones."""
     if condition not in CONDITIONS:
         raise ValueError(f"condition must be one of {CONDITIONS}")
     dataset_id = dataset_id or latest_dataset(conn)
@@ -457,7 +477,8 @@ def run(
             raise
         prof_full = None
     prof = prof_full if condition in PROFILE_CONDITIONS else None
-    index = search.build_index(conn, min_chars=style.DEFAULT_MIN_CHARS)
+    index = build_index(conn, embedder)
+    label = f"{condition}_hybrid" if embedder is not None else condition
     common = _common(conn)
     result = BatchResult(dataset_id=dataset_id)
     job_id = _start_job(
@@ -465,19 +486,19 @@ def run(
         "generate",
         {
             "dataset_id": dataset_id,
-            "condition": condition,
+            "condition": label,
             "profile_id": prof_full["id"] if prof_full else None,
         },
     )
     for task in _tasks(conn, dataset_id, include_flagged, allow_test):
         req, version, refs, cluster_idx, mode = _task_request(
-            conn, index, prof_full, condition, task, budget, common
+            conn, index, prof_full, condition, task, budget, common, embedder
         )
         input_hash = req.request_hash(provider.model)
         if conn.execute(
             "SELECT 1 FROM generation_runs WHERE target_type = 'eval_task' AND target_id = ?"
             " AND condition = ? AND input_hash = ?",
-            (task["id"], condition, input_hash),
+            (task["id"], label, input_hash),
         ).fetchone():
             result.skipped += 1
             continue
@@ -488,11 +509,16 @@ def run(
             call_id, resp = llm.call(conn, provider, req)
             _store(
                 conn,
-                ("eval_task", task["id"], condition),
+                ("eval_task", task["id"], label),
                 (call_id, resp, version, input_hash),
                 prof,
                 refs,
-                {"cluster": cluster_idx, "mode": mode, "references": REFERENCES_VERSION},
+                {
+                    "cluster": cluster_idx,
+                    "mode": mode,
+                    "references": REFERENCES_VERSION,
+                    "search": index.mode,
+                },
             )
             result.done += 1
         except llm.LLMError as exc:
@@ -501,7 +527,7 @@ def run(
     return result
 
 
-def _task_request(conn, index, prof_full, condition, task, budget, common):
+def _task_request(conn, index, prof_full, condition, task, budget, common, embedder=None):
     """The request `run` sends for an eval task, with its references, cluster and mode."""
     prof = prof_full if condition in PROFILE_CONDITIONS else None
     brief = json.loads(task["brief"])
@@ -509,8 +535,9 @@ def _task_request(conn, index, prof_full, condition, task, budget, common):
     # a task made from a train article (leave-one-out) must not see that article
     own = {task["article_id"]}
     refs, cluster_idx = select_references(
-        conn, index, query, prof_full, budget, exclude=own, theme=brief["theme"], common=common
-    )
+        conn, index, query, prof_full, budget, exclude=own, theme=brief["theme"],
+        common=common, qvec=query_vector(conn, embedder, query),
+    )  # fmt: skip
     # profile_rag: the writer picks the mode from the list. profile_rag_mode: the mode is
     # given, as a user would choose it; for eval tasks, the original article's cluster.
     mode = mode_of(prof_full, task["article_id"]) if condition == "profile_rag_mode" else None
@@ -518,7 +545,11 @@ def _task_request(conn, index, prof_full, condition, task, budget, common):
     return req, version, refs, cluster_idx, mode
 
 
-def prompt_cases(conn: sqlite3.Connection, dataset_ids: list[str]) -> list[dict]:
+def prompt_cases(
+    conn: sqlite3.Connection,
+    dataset_ids: list[str],
+    embedder: embedding.Embedder | None = None,
+) -> list[dict]:
     """The prompts Python builds for eval tasks, to check another implementation against.
 
     packages/writing-engine builds prompts from an exported artifact; with the artifact of the
@@ -526,10 +557,11 @@ def prompt_cases(conn: sqlite3.Connection, dataset_ids: list[str]) -> list[dict]
       eval   as `run` builds them: the task's own article left out (leave-one-out);
       write  as `write` builds them for a brief, nothing left out; the first task of each
              dataset also pins an article with aspects.
-    Test-split datasets are refused (`_tasks`).
+    Test-split datasets are refused (`_tasks`). With an embedder, references come from hybrid
+    search, and each case carries the query's vector (`query_vector`) for the other side.
     """
     prof_full = profile.load(conn)
-    index = search.build_index(conn, min_chars=style.DEFAULT_MIN_CHARS)
+    index = build_index(conn, embedder)
     common = _common(conn)
     pin = next((c["representative_ids"][0] for c in prof_full["clusters"]), None)
     out = []
@@ -538,18 +570,24 @@ def prompt_cases(conn: sqlite3.Connection, dataset_ids: list[str]) -> list[dict]
             brief = json.loads(task["brief"])
             for cond in ("rag_only", *PROFILE_CONDITIONS):
                 req, version, refs, cluster_idx, mode = _task_request(
-                    conn, index, prof_full, cond, task, DEFAULT_BUDGET, common
+                    conn, index, prof_full, cond, task, DEFAULT_BUDGET, common, embedder
                 )
-                out.append(_case("eval", task, brief, cond, mode, refs, cluster_idx, req))
+                case = _case("eval", task, brief, cond, mode, refs, cluster_idx, req)
+                out.append(case)
             query = " ".join([brief["theme"], *brief["key_points"]])
+            qvec = query_vector(conn, embedder, query)
             pinned = [(pin, ["vocabulary", "structure"])] if n == 0 and pin else []
             refs, cluster_idx = select_references(
                 conn, index, query, prof_full, DEFAULT_BUDGET, pinned=pinned,
-                theme=brief["theme"], common=common,
+                theme=brief["theme"], common=common, qvec=qvec,
             )  # fmt: skip
             req, _ = _request(brief, refs, prof_full, None, None, common)
             case = _case("write", task, brief, "profile_rag", None, refs, cluster_idx, req)
             out.append({**case, "pinned": pinned})
+    if embedder is not None:
+        for case in out:
+            q = " ".join([case["brief"]["theme"], *case["brief"]["key_points"]])
+            case["query_vector"] = query_vector(conn, embedder, q)
     return out
 
 

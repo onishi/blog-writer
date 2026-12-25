@@ -23,5 +23,14 @@ jobs:
       - run: npm run build       # the screens into dist/, served as Static Assets
       # Workers runtime, D1 and R2 run locally (Miniflare): no Cloudflare account in CI
       - run: npx vitest run
+      # the screens in a browser against wrangler dev (fresh local D1, no login, fake LLM)
+      - run: npx playwright install --with-deps chromium-headless-shell
+      - run: npm run e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-traces
+          path: apps/web/test-results/
+          retention-days: 7
       - name: bundles
         run: npx wrangler deploy --dry-run --outdir .wrangler/bundle

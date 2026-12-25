@@ -30,6 +30,7 @@ export default defineConfig(async () => {
         },
       }),
     ],
-    test: { setupFiles: ["./test/setup.ts"] },
+    // e2e/ holds the browser tests (Playwright, `npm run e2e`)
+    test: { setupFiles: ["./test/setup.ts"], include: ["test/**/*.test.ts"] },
   };
 });

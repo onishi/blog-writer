@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "wrangler dev",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p ui",
+    "e2e": "playwright test",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p ui && tsc --noEmit -p e2e",
     "migrate:local": "wrangler d1 migrations apply DB --local",
     "build": "vite build",
     "ui": "vite"
@@ -23,6 +24,8 @@
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.10.3",
     "@cloudflare/workers-types": "^5.20261202.1",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",

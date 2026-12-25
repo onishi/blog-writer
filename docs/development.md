@@ -24,7 +24,8 @@ learning/                  Python CLI（bw）・学習・評価
     style.py               記事ごとの文体の特徴（統計、LLM による文体分析）
     cluster.py             文体クラスタ（k-means）と LLM による名前付け
     profile.py             文体プロファイル（時期・全体・クラスタのルールと根拠）
-    search.py              学習用記事の検索（文字 bigram の BM25）
+    search.py              学習用記事の検索（文字 bigram の BM25。Embedding と混ぜる hybrid も）
+    embedding.py           意味検索用の Embedding（記事と依頼。ADR 0024）
     generate.py            参考記事の選択、プロンプト組み立て、条件ごとの生成
     leaks.py               参考記事の事実の伏せ字と、出力に混ざっていないかの検出
     judge.py               条件名を隠した LLM による採点と集計
@@ -56,6 +57,7 @@ apps/web/                  執筆サービス（Cloudflare Workers、Hono。D1�
   migrations/NNNN_*.sql    D1 のスキーマ（連番、追加のみ）
   ui/                      画面（React / Vite）。pages/ に画面ごとのファイル
   test/                    vitest（Workers の実行環境）
+  e2e/                     画面のテスト（Playwright）と、その模擬環境の起動
 packages/schema/           JSON Schema（Python と TypeScript の共通契約）
 packages/artifact-loader/  成果物の読み込みと検証（Node、依存なし。`node verify.mjs <dir>`）
 packages/writing-engine/   成果物から生成プロンプトを組み立てる（TypeScript、依存なし。ADR 0010）
@@ -64,7 +66,7 @@ datasets/ models/ evaluations/   実データ（Git 管理外）
 docs/                      仕様・計画・ADR・報告
 ```
 
-`apps/web/` は執筆サービス（Hono / Workers / D1 / R2）。`npm test` は Workers の実行環境を手元で動かして試す（ADR 0011）。テストの LLM は `fake`（ADR 0012）。画面は `ui/`（React / Vite）で、`npm run build` で `dist/` に出す（ADR 0013）。Node は 22.18 以上（TypeScript をそのまま実行するため。CI は 24）。
+`apps/web/` は執筆サービス（Hono / Workers / D1 / R2）。`npm test` は Workers の実行環境を手元で動かして試す（ADR 0011）。`npm run build && npm run e2e` は、画面をブラウザで操作して試す（Playwright。手元の `wrangler dev` を空の D1・ログインなし・偽の LLM で立ち上げる。ADR 0025。初回は `npx playwright install chromium-headless-shell`）。テストの LLM は `fake`（ADR 0012）。画面は `ui/`（React / Vite）で、`npm run build` で `dist/` に出す（ADR 0013）。Node は 22.18 以上（TypeScript をそのまま実行するため。CI は 24）。
 
 ## セットアップとテスト
 
@@ -129,6 +131,7 @@ npx wrangler secret put HATENA_API_KEY                  # 任意：はてなブ�
 | `feedback_events`, `feedback_drafts`, `sync_cursors` | 執筆サービスから取り込んだ校正の記録、記事ごとの状態、取り込みの位置 |
 | `feedback_extractions`, `feedback_learned` | 記事ごとに読み取った校正の中身と、候補に入れた記事 |
 | `preferences`, `preference_evidence`, `preference_conflicts`, `preference_events` | 好みの候補、その根拠、競合、変更の履歴 |
+| `article_embeddings`, `query_embeddings` | 記事と依頼の Embedding（仕様ごと。ADR 0024） |
 
 ## データモデル（D1、執筆サービス）
 

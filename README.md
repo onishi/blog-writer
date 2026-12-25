@@ -2,10 +2,12 @@
 
 自分の過去のブログ記事から文体と編集方針を学び、自分らしい文章を書く手伝いをするツールです。記事を代わりに書く AI ではなく、「自分の文章を書く能力」を持つ AI を育てることを目指しています。
 
-> **現在の状態：実用 MVP（Phase 7 まで）。執筆サービスは https://blog-writer.wagaya.org で動いています（Wagaya ID でログイン）**
-> 手元の CLI で過去記事から文体を学んで成果物にし、執筆サービスに送ります。執筆サービスでは、依頼（下書き・メモも書けます）から企画 → 構成 → 本文を段階ごとに承認して書き、段落ごとの修正・校正をして完成にします。完成した記事の校正は手元に取り込んで、本人が承認した好みとして次の執筆に反映します。今後の予定は [docs/ROADMAP.md](docs/ROADMAP.md) を見てください。
+> **現在の状態：実用 MVP（Phase 7）と外部連携（Phase 9）まで。執筆サービスは https://blog-writer.wagaya.org で動いています（Wagaya ID でログイン）**
+> 手元の CLI で過去記事から文体を学んで成果物にし、執筆サービスに送ります。執筆サービスでは、依頼（下書き・メモも書けます）から企画 → 構成 → 本文を段階ごとに承認して書き、段落ごとの修正・校正をして完成にします。完成した記事は、はてなブログに下書きとして送れます。完成した記事の校正は手元に取り込んで、本人が承認した好みとして次の執筆に反映します。Phase 8（重みの学習）は、本人の記事での追加学習を試して採らないと決めました。選好学習は、完成した記事がたまってから判断します。今後の予定は [docs/ROADMAP.md](docs/ROADMAP.md) を見てください。
 
-## できること（Phase 4 まで）
+## できること
+
+手元の CLI（`bw`）：
 
 - はてなブログのエクスポートファイル、WordPress・note のエクスポートファイル（WXR）、Markdown ファイルのフォルダ（Zenn・Qiita・Hugo・Jekyll など）の取り込み（何度実行しても重複しません）
 - 本文の正規化：引用・コード・埋め込み・定型フッターを本人の文章から分けます
@@ -15,6 +17,16 @@
 - 評価：執筆依頼から書かせた記事と原文を、統計・LLM の採点・本人のブラインド比較で比べる
 - プロファイルの改善：改善案と今の版を比べ、悪くならないものだけを有効にする。悪ければ前の版に戻す
 - 成果物の書き出しと検証：執筆サービスが読む形（JSON Schema で定義）にまとめ、改ざんや欠けを検出する
+- 校正からの学習：執筆サービスで完成にした記事の校正を取り込み、本人が承認した好みを次の成果物に入れる。毎日の自動実行もできる
+
+執筆サービス（`apps/web`、Cloudflare Workers）：
+
+- 成果物の登録・有効化・切り戻し
+- 企画 → 構成 → 本文を段階ごとに承認して書く。テーマ 1 行からまとめて書くこともできる
+- 段落ごとの部分修正・並べ替え・校正、完成した本文の Markdown／はてな記法での書き出し
+- 完成した記事を、はてなブログに下書きとして送る
+- 校正の負担の記録と、学習した好みの承認
+- AI から使う MCP サーバー
 
 ## 必要なもの
 
@@ -298,7 +310,7 @@ node packages/writing-engine/check-cases.ts models/wm_<ID> evaluations/prompt-ca
 
 ### 執筆サービスに成果物を送る（手元で試す）
 
-執筆サービス（`apps/web`、Cloudflare Workers）は、まだ Cloudflare には置いていません。手元の模擬環境で動かせます。必要なのは Node 22.18 以上と `npm` です。
+執筆サービス（`apps/web`、Cloudflare Workers）は、手元の模擬環境でも動かせます。必要なのは Node 22.18 以上と `npm` です。Cloudflare への置き方は [docs/development.md](docs/development.md) にあります。
 
 ```sh
 cd apps/web
@@ -355,7 +367,7 @@ bw schedule uninstall                      # やめる
 
 ### 企画 → 構成 → 本文を段階ごとに書く
 
-下書きは、段階ごとに本人が承認してから次へ進みます。ブラウザで http://localhost:8787 を開くと、次の画面が使えます。
+下書きは、段階ごとに本人が承認してから次へ進みます。ブラウザで執筆サービス（手元なら http://localhost:8787）を開くと、次の画面が使えます。
 - 記事一覧：執筆中と完成した記事。いちばん上の欄にテーマを 1 行書くと、企画・構成・本文までまとめて作ります（メモも添えられます）。1 段階ずつ確かめるなら「企画から始める」、目的・読者・参考記事も決めるなら「＋ 新しい下書き」から始めます。
 - 記事（下書き）：依頼・調査 → 企画 → 構成 → 本文・校正 → 完成を、段階ごとのページで進めます。
 - 校正の記録：完成した記事の校正の負担と、その内訳。
@@ -459,6 +471,7 @@ bw evaluate --dataset <評価データ>
 | `bw remote list` / `activate ID` / `rollback` | 執筆サービス上の成果物の一覧、有効化、一つ前への切り戻し |
 | `bw pull-feedback` | 執筆サービスで「完成」にした記事の校正を取り込む（再実行しても重複しない） |
 | `bw learn-feedback` | 取り込んだ校正から、好みの候補を読み取る（今回限りの指示・事実の訂正・根拠のないものは除く） |
+| `bw sync-preferences` | 画面（学習成果物）で決めた好みを手元に反映し、候補を画面へ送る |
 | `bw cycle` | 取り込み → 好みの候補づくり → 画面との同期を一度に行い、結果をサービスに報告する |
 | `bw schedule install\|uninstall\|status` | `bw cycle` をこの Mac で毎日動かす（launchd）、やめる、状態を見る |
 | `bw preferences` / `bw preference show\|approve\|reject\|disable\|enable\|edit\|scope ID` | 好みの候補の一覧と、本人の判断。承認したものだけが次の `bw export` に入る。`scope --mode N --era 期間` で使う範囲を絞る |
@@ -471,12 +484,16 @@ bw evaluate --dataset <評価データ>
 | 変数 | 既定値 | 内容 |
 |---|---|---|
 | `BW_DB` | `datasets/bw.sqlite` | データベースのパス |
-| `BW_PROVIDER` | `fake` | `fake`（オフライン）／`gemini`／`local`（手元の OpenAI 互換サーバー）／`record`（呼び出して保存）／`replay`（保存済みを再生） |
-| `BW_MODEL` | `gemini-3.8-flash` | 使うモデル（例：`gemini-4-hydrogen`） |
+| `BW_PROVIDER` | `fake` | `fake`（オフライン）／`gemini`／`anthropic`／`local`（手元の OpenAI 互換サーバー）／`record`（呼び出して保存）／`replay`（保存済みを再生） |
+| `BW_MODEL` | `gemini-3.8-flash`（`anthropic` は `claude-opus-5-5`） | 使うモデル（例：`gemini-4-hydrogen`） |
+| `BW_RECORD_PROVIDER` | `gemini` | `record`・`replay` で使う実際のプロバイダー |
 | `BW_CASSETTES` | `datasets/cassettes` | `record`／`replay` の保存先 |
 | `GEMINI_API_KEY` | なし | Gemini の API キー |
+| `ANTHROPIC_API_KEY` | なし | `anthropic` の API キー（`pip install -e 'learning[anthropic]'` も必要） |
+| `BW_EFFORT` | `medium` | `anthropic` の effort |
 | `BW_LOCAL_URL` | `http://127.0.0.1:8080/v1` | `local` の宛先（mlx_lm.server、Ollama は `http://127.0.0.1:11434/v1`） |
 | `BW_TEMPERATURE` | サーバーの既定 | `local` の温度 |
+| `BW_LOCAL_ADAPTER` | なし | `local` で使う LoRA アダプターのフォルダ（mlx_lm.server に渡す） |
 | `BW_SERVICE_URL` | なし | 執筆サービスの URL（`deploy`・`pull-feedback`・`cycle` など） |
 | `BW_SERVICE_TOKEN` | なし | 執筆サービスのトークン。なければ `BW_SERVICE_TOKEN_FILE`（既定 `~/.config/blog-writer/service-token`、本人だけが読めること）から読む |
 
@@ -484,6 +501,8 @@ bw evaluate --dataset <評価データ>
 
 - 記事本文、評価データ、生成結果、LLM の記録はすべて `datasets/` 以下のローカルファイルにだけ保存します。`datasets/`・`models/`・`evaluations/` は Git の管理外です。
 - `--provider gemini` を使うと、記事本文（`make-eval-tasks` は検証用、`extract`・`cluster`・`build-profile`・`generate`・`write` は学習用の記事）と執筆依頼が Google の Gemini API に送られます。無料枠では、送った内容が Google の製品改善に使われることがあります。下書きなど公開していない文章を扱うときは、Gemini API の利用規約を確認してください。
+- `--provider anthropic` も同じく、記事本文と執筆依頼が Anthropic の API に送られます。`--provider local` は手元のサーバーにだけ送ります。
+- 執筆サービスで「はてなブログに送る」を押すと、完成した記事のタイトルと本文が、はてなブログに下書きとして送られます。押さないかぎり送りません。
 - MCP で接続した AI には、許可した範囲で過去記事の本文と文体プロファイルが渡ります。AI 側の扱いはそのサービスの規約に従います。
 - 記事の原文は書き換えずに保存します。再取り込みで本文が変わった場合も、前の版を残します。
 

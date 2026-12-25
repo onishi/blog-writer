@@ -11,11 +11,14 @@ learning/                  Python CLI（bw）・学習・評価
     db.py                  SQLite 接続とマイグレーション
     migrations/NNNN_*.sql  スキーマ（連番、追加のみ）
     hatena.py              はてなブログのエクスポート（MT 形式）パーサー
+    wxr_source.py          WordPress・note のエクスポート（WXR）パーサー
+    markdown_source.py     Markdown ファイルのフォルダの読み込み（front matter）
     normalize.py           HTML／Markdown → セグメント、フッター検出
     importer.py            冪等な取り込み、版の履歴
     split.py               近似重複のグループ化と学習・検証・テストの分割
     corpus.py              記事の読み出し口（保留記事のガード）
-    llm.py                 LLM プロバイダー（fake／gemini／anthropic／record／replay）
+    ids.py                 ID・ハッシュ・時刻
+    llm.py                 LLM プロバイダー（fake／gemini／anthropic／local／record／replay）
     features.py            統計的な文体特徴と距離
     evaluation.py          評価タスク、ベースライン、評価
     style.py               記事ごとの文体の特徴（統計、LLM による文体分析）
@@ -30,8 +33,29 @@ learning/                  Python CLI（bw）・学習・評価
     release.py             テスト用の記事での最終判定（唯一の読み出し口）と評価の経過
     artifact.py            成果物の書き出し（export）と検証（verify）
     jsonschema.py          JSON Schema の部分集合の検証器（標準ライブラリだけ）
+    deploy.py              成果物を執筆サービスに送る・有効化・切り戻し（deploy、remote）
+    feedback.py            校正の取り込み（pull）、好みの候補づくりと承認、画面との同期
+    cycle.py               取り込み → 候補づくり → 同期の一回分（bw cycle）
+    schedule.py            bw cycle を launchd で毎日動かす
+    sft.py                 本人の記事での追加学習のデータ（export-sft）
   tests/                   pytest
 apps/web/                  執筆サービス（Cloudflare Workers、Hono。D1・R2）
+  src/
+    index.ts               ルーティング（API、/auth、/mcp）
+    auth.ts                Wagaya ID ログインとセッション
+    registry.ts            成果物の登録・検証・有効化・切り戻し
+    drafts.ts              下書きの段階、版、承認、部分修正、完成
+    llm.ts                 LLM の呼び出し（gemini／fake）
+    metrics.ts             校正の負担の計測
+    sync.ts                手元へ渡す校正の記録（カーソル付き）
+    preferences.ts         好みの候補を画面で決める
+    settings.ts            書き出す形式とはてな記法の設定
+    hatena.ts              はてなブログへの下書き送信（AtomPub）
+    mcp.ts, oauth.ts       MCP サーバーと、その OAuth
+    schemas.ts             成果物の契約（packages/schema）の取り込み
+  migrations/NNNN_*.sql    D1 のスキーマ（連番、追加のみ）
+  ui/                      画面（React / Vite）。pages/ に画面ごとのファイル
+  test/                    vitest（Workers の実行環境）
 packages/schema/           JSON Schema（Python と TypeScript の共通契約）
 packages/artifact-loader/  成果物の読み込みと検証（Node、依存なし。`node verify.mjs <dir>`）
 packages/writing-engine/   成果物から生成プロンプトを組み立てる（TypeScript、依存なし。ADR 0010）
@@ -99,6 +123,26 @@ npx wrangler secret put HATENA_API_KEY                  # 任意：はてなブ�
 | `cluster_runs`, `style_clusters` | クラスタリングの実行と、クラスタの名前・説明・中心・所属記事 |
 | `style_profiles` | 文体プロファイルの版（状態、親版、使ったクラスタ、時期ごとの統計、タイトル） |
 | `style_rules` | プロファイルのルール（層、範囲、時期、出どころ、信頼度、根拠） |
+| `judgments` | LLM による採点（タスクと回ごと） |
+| `profile_comparisons`, `profile_events` | プロファイルの版の比較と、状態の変化（昇格・ロールバック） |
+| `artifacts` | 書き出した成果物（ID は中身のハッシュ） |
+| `feedback_events`, `feedback_drafts`, `sync_cursors` | 執筆サービスから取り込んだ校正の記録、記事ごとの状態、取り込みの位置 |
+| `feedback_extractions`, `feedback_learned` | 記事ごとに読み取った校正の中身と、候補に入れた記事 |
+| `preferences`, `preference_evidence`, `preference_conflicts`, `preference_events` | 好みの候補、その根拠、競合、変更の履歴 |
+
+## データモデル（D1、執筆サービス）
+
+| テーブル | 内容 |
+|---|---|
+| `artifacts`, `artifact_events` | 登録した成果物と、有効化・切り戻しの履歴 |
+| `drafts`, `draft_versions`, `generations`, `draft_events` | 下書き、段階ごとの版、生成の記録、操作の履歴（はてなブログへ送った先も `drafts` に） |
+| `draft_locks` | AI に書き直させない段落（本人がロックした段落。ADR 0016） |
+| `auth_flows`, `sessions` | ログインの途中の状態とセッション |
+| `feedback_log`, `sync_state`, `sync_runs` | 手元へ渡す校正の記録、取り込みの位置、`bw cycle` の結果 |
+| `preference_candidates`, `preference_decisions` | 手元から送られた好みの候補と、画面で決めたこと |
+| `settings` | 書き出す形式などの設定 |
+
+D1 のスキーマを変えるときは `apps/web/migrations/` に連番の SQL を追加する。
 
 スキーマを変えるときは `learning/src/bw/migrations/` に連番の SQL を追加する。既存のマイグレーションは書き換えない。
 

@@ -218,14 +218,37 @@ LLM には原文と、各条件の生成文を条件名を隠して A, B, C… �
 
 ### 自分で比べる（ブラインド比較）
 
-最後に判断するのは本人です。条件名を伏せたページを作り、ブラウザで順位を付けます。
+生成済みの記事を、条件名を伏せて比べます。元の DB に回答を残さず試すには、リポジトリ直下で仮想環境を有効にし、同期や自動処理の対象外に作業用のコピーを作ります。以下は macOS の例です。同じ端末で順に実行し、失敗したらそこで止めてください。
+
+SQLite は WAL を使うので、DB ファイルだけをコピーすると直近の変更が抜けることがあります。元の DB は読み取り専用で開き、SQLite の `.backup` を使います。
 
 ```sh
-bw blind-export --dataset <評価データの ID>     # evaluations/blind-<ID>.html を書き出す
-# ページを開いて、タスクごとに自分らしい順に 1 位から順位を付け、「回答を保存」で JSON を保存
-bw blind-import ~/Downloads/blind-answers-<ID>.json   # 取り込んで集計する
-bw judge --human --dataset <評価データの ID>    # 取り込んだ回答を集計し直す（LLM は呼ばない）
+source learning/.venv/bin/activate
+umask 077
+src="${BW_DB:-datasets/bw.sqlite}"
+work=$(mktemp -d /private/tmp/bw-review.XXXXXXXX)
+echo "$work"
+sqlite3 -readonly "$src" ".backup '$work/review.sqlite'"
+sqlite3 "$work/review.sqlite" "SELECT id, split FROM eval_datasets WHERE split IN ('validation', 'train_loo');"
 ```
+
+コピーの照会には、SQLite が補助ファイルを作れるよう、書き込み可能な作業フォルダを使います。`-readonly` で開けない場合も、原因は WAL とは限りません。パスや権限を確認し、元の DB の読み取り専用指定は外さないでください。
+
+一覧から、比較する条件がそろい、過去の回答が混ざらない ID を選びます。`read` の後に ID を入力して Enter を押します。
+
+```sh
+read -r ds
+bw --db "$work/review.sqlite" blind-export --dataset "$ds" --conditions plain_llm,rag_only,profile_rag --out "$work/review.html"
+```
+
+`tasks` が 0 なら、ID と生成済みの条件を確認してください。1 件以上なら、作業フォルダの `review.html` を手元で開き、自分らしい順に 1 位から順位を付けます。「回答を保存」で `blind-answers-<ID>.json` を同じフォルダに保存し、実際のファイル名を確認します。比較中は再生成しないでください。
+
+```sh
+bw --db "$work/review.sqlite" blind-import "$work/blind-answers-$ds.json"
+bw --db "$work/review.sqlite" judge --human --dataset "$ds"
+```
+
+取り込みと再集計にはコピーを指定します。外部 LLM は呼びません。各条件の件数が回答した組数と合うか確認してください。DB、HTML、回答は外部に共有しないでください。
 
 - 各タスクに、依頼と各条件の生成文が A, B, C… として並びます。ページには条件名を入れていないので、ソースを見ても分かりません。元の記事は折りたたんで置いてあります。
 - 依頼にない事実や間違った事実があれば印を付けます。メモも残せます。
